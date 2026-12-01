@@ -1,3 +1,4 @@
+import os
 import sqlite3
 from pathlib import Path
 from datetime import date
@@ -5,31 +6,25 @@ from datetime import date
 from flask import Flask, flash, redirect, render_template, request, url_for
 
 
+BASE_DIR = Path(__file__).resolve().parent
+SCHEMA = BASE_DIR / "schema.sql"
+
 app = Flask(__name__)
-app.secret_key = "expenseflow-development-key"
-DATABASE = Path(__file__).with_name("expenses.db")
+# Settings come from the environment so the same code runs locally, in tests and on Render.
+app.config["SECRET_KEY"] = os.environ.get("SECRET_KEY", "dev-only-change-me")
+app.config["DATABASE"] = os.environ.get("DATABASE_PATH", str(BASE_DIR / "expenses.db"))
 
 
 def get_db_connection():
-    connection = sqlite3.connect(DATABASE)
+    connection = sqlite3.connect(app.config["DATABASE"])
     connection.row_factory = sqlite3.Row
     return connection
 
 
 def init_db():
+    """Create tables from schema.sql, the single source of the schema. Safe to run repeatedly."""
     connection = get_db_connection()
-    connection.execute(
-        """
-        CREATE TABLE IF NOT EXISTS transactions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            amount REAL NOT NULL CHECK(amount > 0),
-            transaction_type TEXT NOT NULL CHECK(transaction_type IN ('income', 'expense')),
-            category TEXT NOT NULL,
-            description TEXT,
-            transaction_date TEXT NOT NULL
-        )
-        """
-    )
+    connection.executescript(SCHEMA.read_text())
     connection.commit()
     connection.close()
 
@@ -43,12 +38,15 @@ def validate_transaction(amount, transaction_type, category, transaction_date):
         return "Category cannot be empty."
     if not transaction_date:
         return "Date is required."
+    try:
+        date.fromisoformat(transaction_date)
+    except ValueError:
+        return "Date must be in YYYY-MM-DD format."
     return None
 
 
 @app.route("/")
 def index():
-    init_db()
     connection = get_db_connection()
     filter_type = request.args.get("type", "").strip()
     filter_category = request.args.get("category", "").strip()
@@ -98,7 +96,6 @@ def index():
 
 @app.route("/transactions", methods=["POST"])
 def add_transaction():
-    init_db()
     amount = request.form.get("amount", type=float)
     transaction_type = request.form.get("transaction_type", "expense")
     category = request.form.get("category", "Other").strip()
@@ -126,7 +123,6 @@ def add_transaction():
 
 @app.route("/transactions/<int:transaction_id>/delete", methods=["POST"])
 def delete_transaction(transaction_id):
-    init_db()
     connection = get_db_connection()
     connection.execute("DELETE FROM transactions WHERE id = ?", (transaction_id,))
     connection.commit()
@@ -136,7 +132,6 @@ def delete_transaction(transaction_id):
 
 @app.route("/transactions/<int:transaction_id>/edit", methods=["GET", "POST"])
 def edit_transaction(transaction_id):
-    init_db()
     connection = get_db_connection()
     transaction = connection.execute(
         "SELECT * FROM transactions WHERE id = ?", (transaction_id,)
@@ -174,7 +169,10 @@ def edit_transaction(transaction_id):
     return render_template("edit.html", transaction=transaction)
 
 
+# Runs once per process at import, whether started by `python app.py`, gunicorn or the tests.
+init_db()
+
+
 if __name__ == "__main__":
-    init_db()
-    app.run(debug=True)
+    app.run(debug=os.environ.get("FLASK_DEBUG") == "1")
 

@@ -12,6 +12,9 @@
     <main class="container page-wrap py-5">
         <div class="panel mx-auto" style="max-width: 700px;">
             <h1 class="h3 mb-4">Edit Transaction</h1>
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}<div class="alert alert-{{ category }} py-2" role="alert">{{ message }}</div>{% endfor %}
+            {% endwith %}
             <form method="post" class="row g-3">
                 <div class="col-md-6"><label class="form-label">Amount</label><input name="amount" type="number" step="0.01" min="0.01" value="{{ transaction.amount }}" class="form-control" required></div>
                 <div class="col-md-6"><label class="form-label">Type</label><select name="transaction_type" class="form-select"><option value="expense" {{ 'selected' if transaction.transaction_type == 'expense' }}>Expense</option><option value="income" {{ 'selected' if transaction.transaction_type == 'income' }}>Income</option></select></div>
