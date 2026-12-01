@@ -82,5 +82,10 @@ def test_delete_transaction(client):
     assert "No transactions yet" in page
 
 
+def test_rejects_oversized_input(client):
+    assert "too large" in add(client, amount="1e12").get_data(as_text=True)
+    assert "limited to 60" in add(client, category="x" * 61).get_data(as_text=True)
+
+
 def test_missing_transaction_redirects_home(client):
     assert client.get("/transactions/999/edit").status_code == 302

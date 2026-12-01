@@ -1,4 +1,9 @@
-import importlib
+"""Every test gets a fresh database.
+
+By default that is a throwaway SQLite file. Set TEST_DATABASE_URL to a PostgreSQL URL
+(as CI does) to run the same suite against PostgreSQL; its tables are dropped after each test.
+"""
+import os
 import sys
 from pathlib import Path
 
@@ -6,14 +11,20 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from expenseflow import create_app  # noqa: E402
+from expenseflow.db import metadata  # noqa: E402
+
 
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
-    """A fresh app bound to a throwaway SQLite file for every test."""
-    monkeypatch.setenv("DATABASE_PATH", str(tmp_path / "test.db"))
-    import app as app_module
+def app(tmp_path):
+    url = os.environ.get("TEST_DATABASE_URL") or f"sqlite:///{tmp_path / 'test.db'}"
+    app = create_app({"TESTING": True, "DATABASE_URL": url, "SECRET_KEY": "test"})
+    yield app
+    metadata.drop_all(app.extensions["engine"])
+    app.extensions["engine"].dispose()
 
-    app_module = importlib.reload(app_module)
-    app_module.app.config.update(TESTING=True)
-    with app_module.app.test_client() as client:
+
+@pytest.fixture()
+def client(app):
+    with app.test_client() as client:
         yield client
