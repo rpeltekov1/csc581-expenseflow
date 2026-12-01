@@ -15,7 +15,7 @@
             {% with messages = get_flashed_messages(with_categories=true) %}
                 {% for category, message in messages %}<div class="alert alert-{{ category }} py-2" role="alert">{{ message }}</div>{% endfor %}
             {% endwith %}
-            <form method="post" class="row g-3">
+            <form method="post" class="row g-3"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div class="col-md-6"><label class="form-label">Amount</label><input name="amount" type="number" step="0.01" min="0.01" value="{{ amount_input }}" class="form-control" required></div>
                 <div class="col-md-6"><label class="form-label">Type</label><select name="transaction_type" class="form-select"><option value="expense" {{ 'selected' if transaction.transaction_type == 'expense' }}>Expense</option><option value="income" {{ 'selected' if transaction.transaction_type == 'income' }}>Income</option></select></div>
                 <div class="col-md-6"><label class="form-label">Category</label><input name="category" value="{{ transaction.category }}" class="form-control" required></div>

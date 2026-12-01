@@ -6,9 +6,12 @@ Layers: Flask blueprints (controllers) -> expenseflow.db (data access, SQLAlchem
 import os
 
 from flask import Flask
+from flask_wtf.csrf import CSRFProtect
 
 from . import db
 from .money import format_cents
+
+csrf = CSRFProtect()
 
 
 def create_app(test_config=None):
@@ -16,14 +19,21 @@ def create_app(test_config=None):
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-me"),
         DATABASE_URL=os.environ.get("DATABASE_URL", ""),
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        # Render serves HTTPS, so production sets this to 1; plain-HTTP localhost cannot.
+        SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
     )
     if test_config:
         app.config.update(test_config)
 
     db.init_app(app)
+    csrf.init_app(app)
     app.add_template_filter(format_cents, "money")
 
+    from .auth import bp as auth_bp
     from .transactions import bp as transactions_bp
 
+    app.register_blueprint(auth_bp)
     app.register_blueprint(transactions_bp)
     return app

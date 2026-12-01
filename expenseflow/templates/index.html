@@ -12,7 +12,7 @@
         <header class="topbar">
             <div class="container page-wrap d-flex align-items-center justify-content-between">
                 <div class="brand"><span class="brand-mark">$</span><span>ExpenseFlow</span></div>
-                <span class="topbar-note">Simple, clear financial tracking</span>
+                <form class="topbar-note d-flex align-items-center gap-2 m-0" action="{{ url_for('auth.logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><span>{{ g.user.email }}</span><button class="btn btn-sm btn-outline-light">Log out</button></form>
             </div>
         </header>
 
@@ -36,7 +36,7 @@
                         {% for category, message in messages %}<div class="alert alert-{{ category }} py-2" role="alert">{{ message }}</div>{% endfor %}
                     {% endif %}
                 {% endwith %}
-                <form action="{{ url_for('transactions.add_transaction') }}" method="post" class="row g-3">
+                <form action="{{ url_for('transactions.add_transaction') }}" method="post" class="row g-3"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <div class="col-md-2"><label class="form-label">Amount</label><input name="amount" type="number" step="0.01" min="0.01" class="form-control" placeholder="0.00" required></div>
                     <div class="col-md-2"><label class="form-label">Type</label><select name="transaction_type" class="form-select"><option value="expense">Expense</option><option value="income">Income</option></select></div>
                     <div class="col-md-2"><label class="form-label">Category</label><input name="category" class="form-control" placeholder="Food" required></div>
@@ -67,7 +67,7 @@
                             <td>${{ transaction.amount_cents|money }}</td>
                             <td class="d-flex gap-2">
                                 <a href="{{ url_for('transactions.edit_transaction', transaction_id=transaction.id) }}" class="btn btn-sm btn-outline-primary">Edit</a>
-                                <form action="{{ url_for('transactions.delete_transaction', transaction_id=transaction.id) }}" method="post" onsubmit="return confirm('Delete this transaction?');">
+                                <form action="{{ url_for('transactions.delete_transaction', transaction_id=transaction.id) }}" method="post" onsubmit="return confirm('Delete this transaction?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <button class="btn btn-sm btn-outline-danger">Delete</button>
                                 </form>
                             </td>

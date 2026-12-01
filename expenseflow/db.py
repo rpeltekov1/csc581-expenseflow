@@ -4,13 +4,14 @@ DATABASE_URL selects the store. Unset means a SQLite file in the instance folder
 local runs; Render supplies a postgresql:// URL, which is rewritten to use psycopg 3.
 """
 import os
-from datetime import date
 
 from flask import current_app, g
 from sqlalchemy import (
     CheckConstraint,
     Column,
     Date,
+    DateTime,
+    ForeignKey,
     Integer,
     MetaData,
     String,
@@ -24,10 +25,20 @@ from sqlalchemy import (
 
 metadata = MetaData()
 
+users = Table(
+    "users",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("email", String(254), nullable=False, unique=True),
+    Column("password_hash", String(255), nullable=False),
+    Column("created_at", DateTime, nullable=False, server_default=func.now()),
+)
+
 transactions = Table(
     "transactions",
     metadata,
     Column("id", Integer, primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
     Column("amount_cents", Integer, nullable=False),
     Column("transaction_type", String(7), nullable=False),
     Column("category", String(60), nullable=False),
@@ -70,58 +81,81 @@ def _close_connection(exc):
         conn.close()
 
 
-def _filters(filter_type=None, filter_category=None):
-    conditions = []
+def _filters(user_id, filter_type=None, filter_category=None):
+    conditions = [transactions.c.user_id == user_id]
     if filter_type:
         conditions.append(transactions.c.transaction_type == filter_type)
     if filter_category:
         conditions.append(transactions.c.category == filter_category)
-    return and_(True, *conditions)
+    return and_(*conditions)
 
 
-def list_transactions(filter_type=None, filter_category=None):
+def list_transactions(user_id, filter_type=None, filter_category=None):
     query = (
         select(transactions)
-        .where(_filters(filter_type, filter_category))
+        .where(_filters(user_id, filter_type, filter_category))
         .order_by(transactions.c.transaction_date.desc(), transactions.c.id.desc())
     )
     return get_conn().execute(query).mappings().all()
 
 
-def totals(filter_type=None, filter_category=None):
+def totals(user_id, filter_type=None, filter_category=None):
     amount = transactions.c.amount_cents
     kind = transactions.c.transaction_type
     query = select(
         func.coalesce(func.sum(case((kind == "income", amount), else_=0)), 0).label("income"),
         func.coalesce(func.sum(case((kind == "expense", amount), else_=0)), 0).label("expense"),
-    ).where(_filters(filter_type, filter_category))
+    ).where(_filters(user_id, filter_type, filter_category))
     row = get_conn().execute(query).mappings().one()
     return {"income": int(row["income"]), "expense": int(row["expense"])}
 
 
-def categories():
-    query = select(transactions.c.category).distinct().order_by(transactions.c.category)
+def categories(user_id):
+    query = (
+        select(transactions.c.category)
+        .where(transactions.c.user_id == user_id)
+        .distinct()
+        .order_by(transactions.c.category)
+    )
     return [row[0] for row in get_conn().execute(query)]
 
 
-def get_transaction(transaction_id):
-    query = select(transactions).where(transactions.c.id == transaction_id)
+def get_transaction(user_id, transaction_id):
+    query = select(transactions).where(
+        transactions.c.id == transaction_id, transactions.c.user_id == user_id
+    )
     return get_conn().execute(query).mappings().first()
 
 
-def add_transaction(values):
-    get_conn().execute(transactions.insert().values(**values))
+def add_transaction(user_id, values):
+    get_conn().execute(transactions.insert().values(user_id=user_id, **values))
 
 
-def update_transaction(transaction_id, values):
+def update_transaction(user_id, transaction_id, values):
     get_conn().execute(
-        transactions.update().where(transactions.c.id == transaction_id).values(**values)
+        transactions.update()
+        .where(transactions.c.id == transaction_id, transactions.c.user_id == user_id)
+        .values(**values)
     )
 
 
-def delete_transaction(transaction_id):
-    get_conn().execute(transactions.delete().where(transactions.c.id == transaction_id))
+def delete_transaction(user_id, transaction_id):
+    get_conn().execute(
+        transactions.delete().where(
+            transactions.c.id == transaction_id, transactions.c.user_id == user_id
+        )
+    )
 
 
-def today():
-    return date.today()
+def get_user_by_email(email):
+    return get_conn().execute(select(users).where(users.c.email == email)).mappings().first()
+
+
+def get_user(user_id):
+    return get_conn().execute(select(users).where(users.c.id == user_id)).mappings().first()
+
+
+def create_user(email, password_hash):
+    result = get_conn().execute(users.insert().values(email=email, password_hash=password_hash))
+    return result.inserted_primary_key[0]
+

@@ -1,9 +1,10 @@
 """Transaction controller: dashboard, add, edit, delete."""
 from datetime import date
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import Blueprint, flash, g, redirect, render_template, request, url_for
 
 from . import db
+from .auth import login_required
 from .money import MAX_CENTS, cents_to_input, parse_amount
 
 bp = Blueprint("transactions", __name__)
@@ -46,45 +47,50 @@ def read_form(form):
 
 
 @bp.route("/")
+@login_required
 def index():
     filter_type = request.args.get("type", "").strip()
     if filter_type not in TYPES:
         filter_type = ""
     filter_category = request.args.get("category", "").strip()
 
-    sums = db.totals(filter_type, filter_category)
+    user_id = g.user["id"]
+    sums = db.totals(user_id, filter_type, filter_category)
     return render_template(
         "index.html",
-        transactions=db.list_transactions(filter_type, filter_category),
+        transactions=db.list_transactions(user_id, filter_type, filter_category),
         income=sums["income"],
         expense=sums["expense"],
         balance=sums["income"] - sums["expense"],
         today=date.today().isoformat(),
-        categories=db.categories(),
+        categories=db.categories(user_id),
         filter_type=filter_type,
         filter_category=filter_category,
     )
 
 
 @bp.route("/transactions", methods=["POST"])
+@login_required
 def add_transaction():
     values, error = read_form(request.form)
     if error:
         flash(error, "danger")
     else:
-        db.add_transaction(values)
+        db.add_transaction(g.user["id"], values)
     return redirect(url_for("transactions.index"))
 
 
 @bp.route("/transactions/<int:transaction_id>/delete", methods=["POST"])
+@login_required
 def delete_transaction(transaction_id):
-    db.delete_transaction(transaction_id)
+    db.delete_transaction(g.user["id"], transaction_id)
     return redirect(url_for("transactions.index"))
 
 
 @bp.route("/transactions/<int:transaction_id>/edit", methods=["GET", "POST"])
+@login_required
 def edit_transaction(transaction_id):
-    transaction = db.get_transaction(transaction_id)
+    transaction = db.get_transaction(g.user["id"], transaction_id)
     if transaction is None:
         return redirect(url_for("transactions.index"))
 
@@ -93,7 +99,7 @@ def edit_transaction(transaction_id):
         if error:
             flash(error, "danger")
         else:
-            db.update_transaction(transaction_id, values)
+            db.update_transaction(g.user["id"], transaction_id, values)
             return redirect(url_for("transactions.index"))
 
     return render_template(
