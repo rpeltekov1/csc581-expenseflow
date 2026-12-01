@@ -21,6 +21,16 @@ python -m pytest -q
 
 `TEST_DATABASE_URL=postgresql://user:pass@localhost/db python -m pytest -q` runs the same suite on PostgreSQL. GitHub Actions runs it on both databases for every push and pull request.
 
+## Deploy on Render
+
+`render.yaml` is a Render Blueprint: a free PostgreSQL database and a free Python web service running `gunicorn app:app`, health-checked at `/healthz`.
+
+1. In Render, choose New, then Blueprint, and pick this repository (grant Render's GitHub app access to it if asked).
+2. When prompted for `DEMO_PASSWORD`, enter a password for the demo account, or leave it empty to skip the demo account.
+3. Apply. Render creates the database, generates `SECRET_KEY`, builds and starts the app.
+
+Each start resets `demo@expenseflow.app` to three months of sample data when `DEMO_PASSWORD` is set; other accounts are untouched. Locally: `DEMO_PASSWORD=... flask --app app seed-demo`. The free database expires 30 days after creation, and the free service sleeps after 15 idle minutes, so open the site a minute before a demo.
+
 ## Structure
 
 | Path | Layer |
@@ -30,6 +40,8 @@ python -m pytest -q
 | `expenseflow/auth.py` | Controller: register, log in, log out, login guard |
 | `expenseflow/transactions.py` | Controller: dashboard, add, edit, delete, validation |
 | `expenseflow/db.py` | Data access: schema and queries in SQLAlchemy Core, SQLite or PostgreSQL |
+| `expenseflow/seed.py` | Demo account and sample data |
+| `render.yaml` | Render Blueprint: database, web service, environment |
 | `expenseflow/money.py` | Amounts as integer cents: parsing and formatting |
 | `expenseflow/templates/`, `expenseflow/static/` | Views |
 | `tests/` | pytest suite |
@@ -41,6 +53,7 @@ python -m pytest -q
 | `SECRET_KEY` | `dev-only-change-me` | Signs session cookies; set a real value in any deployment. |
 | `DATABASE_URL` | SQLite file in `instance/` | Any SQLAlchemy URL; Render's `postgresql://` URL works as given. |
 | `SESSION_COOKIE_SECURE` | unset | `1` sends the login cookie over HTTPS only; set on Render. |
+| `DEMO_PASSWORD` | unset | Password for the demo account; when set, starts seed it. |
 | `FLASK_DEBUG` | unset | `1` turns on the debugger for local runs only. |
 
 ## Team and roles

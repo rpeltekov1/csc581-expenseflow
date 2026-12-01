@@ -6,6 +6,7 @@ Layers: Flask blueprints (controllers) -> expenseflow.db (data access, SQLAlchem
 import os
 
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_wtf.csrf import CSRFProtect
 
 from . import db
@@ -16,6 +17,8 @@ csrf = CSRFProtect()
 
 def create_app(test_config=None):
     app = Flask(__name__, instance_relative_config=True)
+    # Render terminates HTTPS at its proxy; trust one hop of X-Forwarded-* headers.
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
     app.config.from_mapping(
         SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-me"),
         DATABASE_URL=os.environ.get("DATABASE_URL", ""),
@@ -36,4 +39,16 @@ def create_app(test_config=None):
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(transactions_bp)
+
+    @app.get("/healthz")
+    @csrf.exempt
+    def healthz():
+        """Render's health check: 200 only when the database answers."""
+        with app.extensions["engine"].connect() as conn:
+            conn.exec_driver_sql("SELECT 1")
+        return {"status": "ok"}
+
+    from .seed import register_commands
+
+    register_commands(app)
     return app
