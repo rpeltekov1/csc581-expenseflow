@@ -1,0 +1,43 @@
+# ExpenseFlow: Software Requirements Specification (as built)
+
+Feeds Section 2 of the final report. Each requirement names the tests that verify it; `docs/verification.md` records the results.
+
+## Purpose, users and scope
+
+ExpenseFlow is a web application in which an individual records personal income and expenses, sees their balance, and reviews where their money went by month and by category. Its users are individuals managing their own money; each account is private to its owner. Budgets, recurring transactions, multiple currencies, bank imports and shared household accounts are out of scope.
+
+The project replaced the group's earlier topic, a change Prof. Ahmadnia knows about. The report template asks Section 2.3 to note how the final system differs from the original requirements, so one sentence there suffices.
+
+## Functional requirements
+
+| ID | The system shall | Priority | Verified by |
+| --- | --- | --- | --- |
+| FR-01 | let a visitor create an account with an email address and a password of at least 8 characters | Essential | `test_register_login_logout`, `test_password_rules`, `test_bad_credentials_and_duplicate_email` |
+| FR-02 | let a user log in and log out, and send anyone not logged in to the login page | Essential | `test_register_login_logout`, `test_dashboard_requires_login` |
+| FR-03 | let a user record a transaction with amount, type (income or expense), category, optional description and date | Essential | `test_add_transaction_updates_totals` |
+| FR-04 | reject a transaction whose amount is not positive, whose type is unknown, whose date is not a valid date, or whose fields are empty or too long, and say why | Essential | `test_rejects_non_positive_amount`, `test_rejects_bad_type_and_date`, `test_rejects_oversized_input`, `test_edit_shows_validation_error` |
+| FR-05 | list the user's transactions newest first | Essential | `test_filter_by_type_and_category` |
+| FR-06 | filter the list by type and by category | Essential | `test_filter_by_type_and_category` |
+| FR-07 | show total income, total expenses and balance for the current filter | Essential | `test_add_transaction_updates_totals`, `test_empty_dashboard` |
+| FR-08 | let a user edit and delete their own transactions | Essential | `test_edit_transaction`, `test_delete_transaction`, `test_missing_transaction_redirects_home` |
+| FR-09 | report income, expenses and net per month | Desirable | `test_monthly_summary_and_categories`, `test_empty_reports` |
+| FR-10 | chart spending by category, largest first | Desirable | `test_monthly_summary_and_categories` |
+| FR-11 | export the user's transactions as CSV | Desirable | `test_csv_export` |
+
+## Non-functional requirements
+
+| ID | Requirement | Measure | Verified by |
+| --- | --- | --- | --- |
+| NFR-01 Security | A user can read and change only their own transactions. | Another user's record is invisible and edits or deletes of it have no effect. | `test_users_cannot_see_or_change_each_others_data`, `test_reports_require_login` |
+| NFR-02 Security | Passwords are never stored in plain text. | Stored value is a salted scrypt hash. | `test_password_is_hashed` |
+| NFR-03 Security | Every state-changing form is protected against cross-site request forgery. | A POST without a valid token is refused with 400. | `test_csrf_enforced` |
+| NFR-04 Security | Login never redirects to another site, and CSV cells cannot run spreadsheet formulas. | `next=https://...` lands on `/`; cells starting with `=` are prefixed. | `test_open_redirect_blocked`, `test_csv_export` |
+| NFR-05 Correctness | Money totals are exact to the cent. | 0.10 + 0.20 totals 0.30. | `test_no_floating_point_drift`, `test_parse_amount_to_cents` |
+| NFR-06 Portability | The same code runs on SQLite locally and PostgreSQL in production. | Full suite passes on both in CI. | CI workflow, `test_render_database_url_uses_psycopg` |
+| NFR-07 Availability | The deployment reports its health, including the database. | `/healthz` returns 200 with `{"status": "ok"}`. | `test_healthz` |
+| NFR-08 Maintainability | Every change is tested automatically before merge. | GitHub Actions runs the suite on every push and pull request. | CI workflow |
+| NFR-09 Usability | Core tasks need no instructions: adding a transaction is one form on the dashboard, and errors are shown in words beside the form. | Demo walkthrough, Section 5.4 of the report. | Manual |
+
+## Constraints, assumptions and dependencies
+
+Python 3.12, Flask 3.1, SQLAlchemy Core 2.0, Flask-WTF, gunicorn; Bootstrap 5.3 and Chart.js 4.4 from the jsDelivr CDN; PostgreSQL 16 on Render's free plan, whose database expires 30 days after creation and whose web service sleeps after 15 idle minutes. Amounts are US dollars. Email addresses are not verified and there is no password reset.
