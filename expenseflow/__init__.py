@@ -10,7 +10,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_wtf.csrf import CSRFProtect
 
 from . import db
-from .money import format_cents
+from .money import format_cents, format_usd
 
 csrf = CSRFProtect()
 
@@ -33,12 +33,15 @@ def create_app(test_config=None):
     db.init_app(app)
     csrf.init_app(app)
     app.add_template_filter(format_cents, "money")
+    app.add_template_filter(format_usd, "usd")
 
     from .auth import bp as auth_bp
+    from .reports import bp as reports_bp
     from .transactions import bp as transactions_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(transactions_bp)
+    app.register_blueprint(reports_bp)
 
     @app.get("/healthz")
     @csrf.exempt

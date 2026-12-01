@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Reports · ExpenseFlow</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    <header class="topbar">
+        <div class="container page-wrap d-flex align-items-center justify-content-between">
+            <div class="brand"><span class="brand-mark">$</span><span>ExpenseFlow</span></div>
+            <div class="d-flex gap-2">
+                <a class="btn btn-sm btn-light" href="{{ url_for('transactions.index') }}">Dashboard</a>
+                <a class="btn btn-sm btn-outline-light" href="{{ url_for('reports.export_csv') }}">Export CSV</a>
+            </div>
+        </div>
+    </header>
+    <main class="container page-wrap py-4">
+        <section class="page-heading">
+            <div class="eyebrow">Reports</div>
+            <h1>Where the money went</h1>
+        </section>
+        {% if not months %}
+            <section class="panel"><p class="empty-state mb-0">No transactions yet. Add some on the dashboard to see reports.</p></section>
+        {% else %}
+        <div class="row g-3 mb-4">
+            <div class="col-lg-7"><section class="panel h-100"><h2 class="h5">Income and expenses by month</h2><canvas id="monthly" height="220" aria-label="Income and expenses by month"></canvas></section></div>
+            <div class="col-lg-5"><section class="panel h-100"><h2 class="h5">Spending by category</h2><canvas id="categories" height="220" aria-label="Spending by category"></canvas></section></div>
+        </div>
+        <section class="panel">
+            <h2 class="h5">Monthly summary</h2>
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead><tr><th>Month</th><th class="text-end">Income</th><th class="text-end">Expenses</th><th class="text-end">Net</th></tr></thead>
+                    <tbody>
+                    {% for m in months %}
+                        <tr><td>{{ m.month }}</td><td class="text-end">{{ m.income|usd }}</td><td class="text-end">{{ m.expense|usd }}</td>
+                            <td class="text-end {{ 'text-success' if m.net >= 0 else 'text-danger' }}">{{ m.net|usd }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
+    </main>
+    {% if months %}
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+    <script>
+        const data = {{ chart|tojson }};
+        const money = (v) => "$" + v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        new Chart(document.getElementById("monthly"), {
+            type: "bar",
+            data: {labels: data.months, datasets: [
+                {label: "Income", data: data.income, backgroundColor: "#00c875"},
+                {label: "Expenses", data: data.expense, backgroundColor: "#e2445c"},
+            ]},
+            options: {scales: {y: {ticks: {callback: money}}}, plugins: {tooltip: {callbacks: {label: (c) => c.dataset.label + ": " + money(c.parsed.y)}}}},
+        });
+        new Chart(document.getElementById("categories"), {
+            type: "bar",
+            data: {labels: data.categories, datasets: [{label: "Spent", data: data.category_totals, backgroundColor: "#6161ff"}]},
+            options: {indexAxis: "y", plugins: {legend: {display: false}, tooltip: {callbacks: {label: (c) => money(c.parsed.x)}}}, scales: {x: {ticks: {callback: money}}}},
+        });
+    </script>
+    {% endif %}
+</body>
+</html>

@@ -159,3 +159,43 @@ def create_user(email, password_hash):
     result = get_conn().execute(users.insert().values(email=email, password_hash=password_hash))
     return result.inserted_primary_key[0]
 
+
+
+def monthly_summary(user_id):
+    """Income, expense and net per calendar month, newest first."""
+    year = func.extract("year", transactions.c.transaction_date)
+    month = func.extract("month", transactions.c.transaction_date)
+    amount = transactions.c.amount_cents
+    kind = transactions.c.transaction_type
+    query = (
+        select(
+            year.label("year"),
+            month.label("month"),
+            func.sum(case((kind == "income", amount), else_=0)).label("income"),
+            func.sum(case((kind == "expense", amount), else_=0)).label("expense"),
+        )
+        .where(transactions.c.user_id == user_id)
+        .group_by(year, month)
+        .order_by(year.desc(), month.desc())
+    )
+    return [
+        {
+            "month": f"{int(r['year']):04d}-{int(r['month']):02d}",
+            "income": int(r["income"]),
+            "expense": int(r["expense"]),
+            "net": int(r["income"]) - int(r["expense"]),
+        }
+        for r in get_conn().execute(query).mappings()
+    ]
+
+
+def expense_by_category(user_id):
+    """Total spending per category, largest first."""
+    total = func.sum(transactions.c.amount_cents).label("total")
+    query = (
+        select(transactions.c.category, total)
+        .where(transactions.c.user_id == user_id, transactions.c.transaction_type == "expense")
+        .group_by(transactions.c.category)
+        .order_by(total.desc())
+    )
+    return [{"category": r["category"], "total": int(r["total"])} for r in get_conn().execute(query).mappings()]
