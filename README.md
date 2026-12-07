@@ -37,6 +37,7 @@ Each start resets `demo@expenseflow.app` to three months of sample data when `DE
 | --- | --- |
 | `app.py` | Entry point for `python app.py` and `gunicorn app:app` |
 | `expenseflow/__init__.py` | Application factory: configuration, database, blueprints |
+| `expenseflow/reports.py` | Controller: monthly summary, spending by category (Chart.js), CSV export |
 | `expenseflow/auth.py` | Controller: register, log in, log out, login guard |
 | `expenseflow/transactions.py` | Controller: dashboard, add, edit, delete, validation |
 | `expenseflow/db.py` | Data access: schema and queries in SQLAlchemy Core, SQLite or PostgreSQL |
@@ -66,4 +67,4 @@ Each start resets `demo@expenseflow.app` to three months of sample data when `DE
 
 ## Features
 
-Accounts with hashed passwords, each user seeing only their own data, and CSRF protection on every form; add, edit and delete income and expense transactions; filter by type and category; totals and balance on the dashboard; server-side validation of amount, type, category and date.
+Accounts with hashed passwords, each user seeing only their own data, and CSRF protection on every form; add, edit and delete income and expense transactions; filter by type and category; totals and balance on the dashboard; server-side validation of amount, type, category and date; a reports page with monthly income, expenses and net, spending by category in Chart.js, and CSV export.

@@ -12,7 +12,7 @@
         <header class="topbar">
             <div class="container page-wrap d-flex align-items-center justify-content-between">
                 <div class="brand"><span class="brand-mark">$</span><span>ExpenseFlow</span></div>
-                <form class="topbar-note d-flex align-items-center gap-2 m-0" action="{{ url_for('auth.logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><span>{{ g.user.email }}</span><button class="btn btn-sm btn-outline-light">Log out</button></form>
+                <form class="topbar-note d-flex align-items-center gap-2 m-0" action="{{ url_for('auth.logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><a class="btn btn-sm btn-light" href="{{ url_for('reports.summary') }}">Reports</a><span>{{ g.user.email }}</span><button class="btn btn-sm btn-outline-light">Log out</button></form>
             </div>
         </header>
 
@@ -24,9 +24,9 @@
             </section>
 
             <div class="row g-3 mb-4">
-                <div class="col-md-4"><div class="stat-card"><div class="stat-label">Current balance</div><div class="stat-value">${{ balance|money }}</div></div></div>
-                <div class="col-md-4"><div class="stat-card income"><div class="stat-label">Total income</div><div class="stat-value">${{ income|money }}</div></div></div>
-                <div class="col-md-4"><div class="stat-card expense"><div class="stat-label">Total expenses</div><div class="stat-value">${{ expense|money }}</div></div></div>
+                <div class="col-md-4"><div class="stat-card"><div class="stat-label">Current balance</div><div class="stat-value">{{ balance|usd }}</div></div></div>
+                <div class="col-md-4"><div class="stat-card income"><div class="stat-label">Total income</div><div class="stat-value">{{ income|usd }}</div></div></div>
+                <div class="col-md-4"><div class="stat-card expense"><div class="stat-label">Total expenses</div><div class="stat-value">{{ expense|usd }}</div></div></div>
             </div>
 
             <section class="panel">
@@ -64,7 +64,7 @@
                             <td>{{ transaction.category }}</td>
                             <td>{{ transaction.description or "-" }}</td>
                             <td><span class="badge {{ 'text-bg-success' if transaction.transaction_type == 'income' else 'text-bg-danger' }}">{{ transaction.transaction_type.title() }}</span></td>
-                            <td>${{ transaction.amount_cents|money }}</td>
+                            <td>{{ transaction.amount_cents|usd }}</td>
                             <td class="d-flex gap-2">
                                 <a href="{{ url_for('transactions.edit_transaction', transaction_id=transaction.id) }}" class="btn btn-sm btn-outline-primary">Edit</a>
                                 <form action="{{ url_for('transactions.delete_transaction', transaction_id=transaction.id) }}" method="post" onsubmit="return confirm('Delete this transaction?');"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

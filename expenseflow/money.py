@@ -22,6 +22,12 @@ def format_cents(cents):
     return f"{sign}{abs(cents) // 100:,}.{abs(cents) % 100:02d}"
 
 
+def format_usd(cents):
+    """1250 -> '$12.50'; -500 -> '-$5.00'."""
+    cents = int(cents or 0)
+    return ("-$" if cents < 0 else "$") + format_cents(abs(cents))
+
+
 def cents_to_input(cents):
     """Value for an <input type=number>: 1250 -> '12.50', no thousands separator."""
     return f"{cents / 100:.2f}"

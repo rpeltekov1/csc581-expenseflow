@@ -1,4 +1,4 @@
-from expenseflow.money import cents_to_input, format_cents, parse_amount
+from expenseflow.money import cents_to_input, format_cents, format_usd, parse_amount
 
 
 def test_parse_amount_to_cents():
@@ -14,6 +14,7 @@ def test_format_cents():
     assert format_cents(123456789) == "1,234,567.89"
     assert format_cents(-500) == "-5.00"
     assert cents_to_input(1250) == "12.50"
+    assert format_usd(-500) == "-$5.00" and format_usd(1250) == "$12.50"
 
 
 def test_no_floating_point_drift(client):
