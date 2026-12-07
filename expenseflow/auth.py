@@ -6,7 +6,18 @@ the user id, signed with SECRET_KEY; every transaction query is scoped to that i
 import functools
 import re
 
-from flask import Blueprint, flash, g, redirect, render_template, request, session, url_for
+from flask import (
+    Blueprint,
+    abort,
+    current_app,
+    flash,
+    g,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from sqlalchemy.exc import IntegrityError
 from werkzeug.security import check_password_hash, generate_password_hash
 
@@ -78,6 +89,20 @@ def login():
             session["user_id"] = user["id"]
             return redirect(_safe_next(request.args.get("next")))
     return render_template("auth.html", mode="login")
+
+
+@bp.route("/demo", methods=["POST"])
+def demo():
+    """One click into the sample account, for presentations; DEMO_LOGIN=0 turns it off."""
+    if not current_app.config["DEMO_LOGIN"]:
+        abort(404)
+    from .seed import DEMO_EMAIL, seed_demo
+
+    user = db.get_user_by_email(DEMO_EMAIL)
+    user_id = user["id"] if user is not None else seed_demo()
+    session.clear()
+    session["user_id"] = user_id
+    return redirect(url_for("transactions.index"))
 
 
 @bp.route("/logout", methods=["POST"])
