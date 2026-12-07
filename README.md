@@ -57,6 +57,10 @@ Each start resets `demo@expenseflow.app` to three months of sample data when `DE
 | `DEMO_PASSWORD` | unset | Password for the demo account; when set, starts seed it. |
 | `FLASK_DEBUG` | unset | `1` turns on the debugger for local runs only. |
 
+## Documentation
+
+`docs/srs.md` lists the functional and non-functional requirements with the tests that verify each; `docs/architecture.md` holds the component, data-model and sequence diagrams and the design decisions; `docs/verification.md` records the latest test run. They feed Sections 2 to 5 of the final report.
+
 ## Team and roles
 
 | Member | Role |
