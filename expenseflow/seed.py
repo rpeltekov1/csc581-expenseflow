@@ -1,10 +1,12 @@
 """Demo data for the live presentation: `flask --app app seed-demo`.
 
 Creates demo@expenseflow.app with three months of plausible transactions. The password
-comes from DEMO_PASSWORD, so it never lives in the repository. Re-running replaces the
-demo user's transactions and leaves every other account alone.
+comes from DEMO_PASSWORD, so it never lives in the repository; without it the account gets
+a random password and is reached only through the "Try the demo" button. Re-running
+replaces the demo user's transactions and leaves every other account alone.
 """
 import os
+import secrets
 from datetime import date, timedelta
 
 import click
@@ -32,13 +34,19 @@ MONTHLY = [
 
 def seed_demo(months=3):
     password = os.environ.get("DEMO_PASSWORD")
-    if not password:
-        raise click.ClickException("Set DEMO_PASSWORD first.")
     user = db.get_user_by_email(DEMO_EMAIL)
     if user is None:
-        user_id = db.create_user(DEMO_EMAIL, generate_password_hash(password))
+        user_id = db.create_user(
+            DEMO_EMAIL, generate_password_hash(password or secrets.token_urlsafe(32))
+        )
     else:
         user_id = user["id"]
+        if password:
+            db.get_conn().execute(
+                db.users.update()
+                .where(db.users.c.id == user_id)
+                .values(password_hash=generate_password_hash(password))
+            )
         db.get_conn().execute(db.transactions.delete().where(db.transactions.c.user_id == user_id))
     first = date.today().replace(day=1)
     for back in range(months - 1, -1, -1):
