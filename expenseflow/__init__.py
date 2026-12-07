@@ -26,6 +26,8 @@ def create_app(test_config=None):
         SESSION_COOKIE_SAMESITE="Lax",
         # Render serves HTTPS, so production sets this to 1; plain-HTTP localhost cannot.
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
+        # The "Try the demo" button on the login page; DEMO_LOGIN=0 removes it.
+        DEMO_LOGIN=os.environ.get("DEMO_LOGIN", "1") != "0",
     )
     if test_config:
         app.config.update(test_config)
