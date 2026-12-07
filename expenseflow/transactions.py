@@ -52,8 +52,8 @@ def index():
     filter_type = request.args.get("type", "").strip()
     if filter_type not in TYPES:
         filter_type = ""
-    filter_category = request.args.get("category", "").strip()
-    filter_account = request.args.get("account", "").strip()
+    filter_category = request.args.get("category", "").replace("\x00", "").strip()
+    filter_account = request.args.get("account", "").replace("\x00", "").strip()
 
     user_id = g.user["id"]
     sums = db.totals(user_id, filter_type, filter_category, filter_account)

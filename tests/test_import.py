@@ -153,3 +153,47 @@ def test_demo_account_imports_the_sample_as_a_second_account(anon_client):
     assert "3 need a category" in page  # the seeded SUNSET YOGA rule files two of the five
     page = anon_client.get("/import").get_data(as_text=True)
     assert "Checking" in page and "Visa card" in page and "SUNSET YOGA" in page
+
+
+def test_identical_lines_in_one_statement_are_all_imported(client):
+    text = "Date,Description,Amount\n12/01/2026,BLUE BOTTLE COFFEE,-5.50\n12/01/2026,BLUE BOTTLE COFFEE,-5.50\n"
+    page = upload(client, text).get_data(as_text=True)
+    assert "Imported 2 transactions into Visa card." in page
+    page = upload(client, text).get_data(as_text=True)
+    assert "Imported 0 transactions into Visa card. 2 lines already imported." in page
+    page = upload(client, text + "12/01/2026,BLUE BOTTLE COFFEE,-5.50\n").get_data(as_text=True)
+    assert "Imported 1 transaction into Visa card. 2 lines already imported." in page
+
+
+def test_unreadable_csv_and_odd_amounts_are_refused_without_an_error_page(client):
+    mac = SAMPLE.read_text().replace("\r\n", "\n").replace("\n", "\r")
+    lines, _, _ = parse_statement(mac.encode())
+    assert len(lines) == len(parse_statement(SAMPLE.read_bytes())[0])
+    response = upload(client, 'Date,Description,Amount\n12/01/2026,"OPEN QUOTE,-1\n' + "x" * 140_000)
+    assert response.status_code == 200
+    assert "could not be read as CSV" in response.get_data(as_text=True)
+    lines, unreadable, _ = parse_statement(
+        b"Date,Description,Amount\n12/01/2026,TINY,-0.004\n12/01/2026,HUGE,-1e100\n12/01/2026,OK,-1\n"
+    )
+    assert [l["description"] for l in lines] == ["OK"] and unreadable == 2
+
+
+def test_nul_characters_never_reach_the_database(client):
+    page = upload(client, "Date,Description,Amount\n12/01/2026,CAFE\x00 NOIR,-4\n", account="Visa\x00 card")
+    assert page.status_code == 200
+    assert "CAFE NOIR" in page.get_data(as_text=True)
+    assert client.get("/?account=Visa\x00").status_code == 200
+
+
+def test_utf16_and_overflowing_amounts_are_refused(client):
+    page = client.post(
+        "/import",
+        data={"statement": (io.BytesIO("Date,Description,Amount\n12/01/2026,SHOP,-4.25\n".encode("utf-16")), "s.csv"),
+              "account": "Visa card"},
+        content_type="multipart/form-data", follow_redirects=True,
+    ).get_data(as_text=True)
+    assert "saved as UTF-16" in page
+    lines, unreadable, _ = parse_statement(b"Date,Description,Amount\n12/01/2026,BIG,-1e999999\n12/01/2026,OK,-1\n")
+    assert [l["description"] for l in lines] == ["OK"] and unreadable == 1
+    lines, _, _ = parse_statement(b"Date,Description,Debit,Credit\n12/01/2026,BIG,1e999999,\n12/01/2026,OK,2,\n")
+    assert [l["description"] for l in lines] == ["OK"]

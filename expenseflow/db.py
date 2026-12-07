@@ -3,6 +3,7 @@
 DATABASE_URL selects the store. Unset means a SQLite file in the instance folder for
 local runs; Render supplies a postgresql:// URL, which is rewritten to use psycopg 3.
 """
+from collections import Counter
 import os
 
 from flask import current_app, g
@@ -249,12 +250,12 @@ def accounts(user_id):
 
 
 def transaction_keys(user_id):
-    """(date, amount, type, description, account) of every row, to skip re-imported lines."""
+    """How many rows share each (date, amount, type, description, account), to skip re-imported lines."""
     t = transactions.c
     query = select(t.transaction_date, t.amount_cents, t.transaction_type, t.description, t.account).where(
         t.user_id == user_id
     )
-    return {tuple(row) for row in get_conn().execute(query)}
+    return Counter(tuple(row) for row in get_conn().execute(query))
 
 
 def list_rules(user_id):

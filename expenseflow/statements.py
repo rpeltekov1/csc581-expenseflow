@@ -81,7 +81,8 @@ def parse_amount(raw):
         value = Decimal(text)
     except InvalidOperation:
         return None
-    if not value.is_finite():
+    # Anything beyond a trillion is not a real amount, and huge exponents overflow Decimal arithmetic.
+    if not value.is_finite() or value.adjusted() > 12:
         return None
     return -value if negative else value
 
@@ -98,9 +99,13 @@ def parse_date(raw):
 
 
 def _decode(data):
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")) or data[:2000].count(b"\x00") > len(data[:2000]) // 4:
+        # UTF-16 (Excel's "Unicode Text"): decoding it as cp1252 would shift columns silently.
+        raise StatementError("The file is saved as UTF-16. Save or download it again as CSV (UTF-8) or OFX.")
     for encoding in ("utf-8-sig", "cp1252"):
         try:
-            return data.decode(encoding)
+            # PostgreSQL refuses NUL characters in text, so a stray one must not reach the database.
+            return data.decode(encoding).replace("\x00", "")
         except UnicodeDecodeError:
             continue
     raise StatementError("The file is not text. Download the statement as CSV or OFX.")
@@ -117,8 +122,10 @@ def _line(when, value, description, hint=None, charges_negative=True):
     """One statement line as a transaction, or None if it should not be imported."""
     if when is None or value is None or value == 0:
         return None
+    if abs(value) * 100 > MAX_CENTS:
+        return None
     cents = int((abs(value) * 100).quantize(Decimal("1")))
-    if cents > MAX_CENTS:
+    if cents == 0:
         return None
     is_charge = (value < 0) == charges_negative
     description = " ".join(str(description or "").split())[:200]
@@ -135,7 +142,12 @@ def _line(when, value, description, hint=None, charges_negative=True):
 def parse_csv(text, charges_negative=True):
     sample = text[:4096]
     delimiter = ";" if sample.count(";") > sample.count(",") else ","
-    rows = [row for row in csv.reader(io.StringIO(text), delimiter=delimiter) if any(c.strip() for c in row)]
+    try:
+        # newline="" lets csv handle CR-only files (Excel's "CSV (Macintosh)") and quoted line breaks.
+        reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+        rows = [row for row in reader if any(c.strip() for c in row)]
+    except csv.Error:
+        raise StatementError("The file could not be read as CSV. Download the statement again as CSV or OFX.") from None
     if not rows:
         raise StatementError("The file is empty.")
 

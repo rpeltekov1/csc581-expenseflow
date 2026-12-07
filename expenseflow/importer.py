@@ -37,7 +37,7 @@ def page():
 @login_required
 def upload():
     user_id = g.user["id"]
-    account = " ".join(request.form.get("account", "").split())[:60]
+    account = " ".join(request.form.get("account", "").replace("\x00", "").split())[:60]
     upload = request.files.get("statement")
     if not account:
         flash("Name the account this statement belongs to, for example Visa card.", "danger")
@@ -54,14 +54,16 @@ def upload():
         return redirect(url_for("importer.page"))
 
     rules = user_rules(user_id)
-    seen = db.transaction_keys(user_id)
+    # Counts, not a set: two identical lines in one statement (two coffees on the same day) are
+    # both real, and each existing row only accounts for one line of a re-imported file.
+    existing = db.transaction_keys(user_id)
     added = duplicates = uncategorized = 0
     for line in lines:
         key = (line["transaction_date"], line["amount_cents"], line["transaction_type"], line["description"], account)
-        if key in seen:
+        if existing[key] > 0:
+            existing[key] -= 1
             duplicates += 1
             continue
-        seen.add(key)
         category = categorize(line["description"], rules, line["hint"])
         uncategorized += category == UNCATEGORIZED
         added += 1
@@ -101,8 +103,8 @@ def plural(count, noun):
 @login_required
 def add_rule():
     user_id = g.user["id"]
-    pattern = normalize_pattern(request.form.get("pattern", ""))
-    category = " ".join(request.form.get("category", "").split())[:60]
+    pattern = normalize_pattern(request.form.get("pattern", "").replace("\x00", ""))
+    category = " ".join(request.form.get("category", "").replace("\x00", "").split())[:60]
     if not pattern or not category:
         flash("A rule needs both the merchant text and a category.", "danger")
         return redirect(url_for("importer.page"))
