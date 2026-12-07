@@ -38,6 +38,7 @@ Each start resets `demo@expenseflow.app` to three months of sample data; other a
 | `app.py` | Entry point for `python app.py` and `gunicorn app:app` |
 | `expenseflow/__init__.py` | Application factory: configuration, database, blueprints |
 | `expenseflow/reports.py` | Controller: monthly summary, spending by category (Chart.js), CSV export |
+| `expenseflow/importer.py`, `expenseflow/statements.py` | Controller and parser: bank and card statement import (CSV, OFX, QFX), merchant rules |
 | `expenseflow/auth.py` | Controller: register, log in, log out, login guard |
 | `expenseflow/transactions.py` | Controller: dashboard, add, edit, delete, validation |
 | `expenseflow/db.py` | Data access: schema and queries in SQLAlchemy Core, SQLite or PostgreSQL |
@@ -72,4 +73,6 @@ Each start resets `demo@expenseflow.app` to three months of sample data; other a
 
 ## Features
 
-Accounts with hashed passwords, each user seeing only their own data, and CSRF protection on every form; add, edit and delete income and expense transactions; filter by type and category; totals and balance on the dashboard; server-side validation of amount, type, category and date; a reports page with monthly income, expenses and net, spending by category in Chart.js, and CSV export.
+Accounts with hashed passwords, each user seeing only their own data, and CSRF protection on every form; add, edit and delete income and expense transactions; filter by type and category; totals and balance on the dashboard; server-side validation of amount, type, category and date; a reports page with monthly income, expenses and net, spending by category in Chart.js, and CSV export; and statement import.
+
+Statement import: download transactions from any bank or card website as CSV (a signed Amount column, or Debit and Credit columns) or OFX/QFX, name the account, and upload it on the Import page. Every line is added at once under that account, lines already imported are skipped, and card payments are left out so spending is not counted twice. Each line is filed by the user's merchant rules ("TRADER JOE" goes to Groceries; the longest match wins), then by the statement's own Category column, then by built-in rules for common merchants. A new rule also moves matching Uncategorized transactions. The Import page lists every account side by side, and the dashboard filters by account. `expenseflow/static/sample-statement.csv` is a sample card statement for the demo; the demo account starts with a Checking account and one rule. Live bank linking (for example through Plaid) is future work: it needs API keys, a provider review and real credentials.
