@@ -12,8 +12,8 @@ services:
     runtime: python
     plan: free
     buildCommand: pip install -r requirements.txt
-    # With DEMO_PASSWORD set, each start resets the demo account to its sample data.
-    startCommand: sh -c 'if [ -n "$DEMO_PASSWORD" ]; then flask --app app seed-demo; fi; exec gunicorn app:app --workers 2 --bind 0.0.0.0:$PORT'
+    # Each start resets the demo account to its sample data.
+    startCommand: sh -c 'flask --app app seed-demo; exec gunicorn app:app --workers 2 --bind 0.0.0.0:$PORT'
     healthCheckPath: /healthz
     envVars:
       - key: PYTHON_VERSION
