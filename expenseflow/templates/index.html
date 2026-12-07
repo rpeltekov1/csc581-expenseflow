@@ -13,7 +13,7 @@
         <header class="topbar">
             <div class="container page-wrap d-flex align-items-center justify-content-between">
                 <div class="brand"><span class="brand-mark">$</span><span>ExpenseFlow</span></div>
-                <form class="topbar-note d-flex align-items-center gap-2 m-0" action="{{ url_for('auth.logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><a class="btn btn-sm btn-light" href="{{ url_for('reports.summary') }}">Reports</a><span>{{ g.user.email }}</span><button class="btn btn-sm btn-outline-light">Log out</button></form>
+                <form class="topbar-note d-flex align-items-center gap-2 m-0" action="{{ url_for('auth.logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><a class="btn btn-sm btn-light" href="{{ url_for('importer.page') }}">Import</a><a class="btn btn-sm btn-light" href="{{ url_for('reports.summary') }}">Reports</a><span>{{ g.user.email }}</span><button class="btn btn-sm btn-outline-light">Log out</button></form>
             </div>
         </header>
 
@@ -52,7 +52,7 @@
                 <form method="get" class="row g-2 mb-3 align-items-end">
                     <div class="col-md-3"><label class="form-label">Filter by type</label><select name="type" class="form-select"><option value="">All types</option><option value="income" {{ 'selected' if filter_type == 'income' }}>Income</option><option value="expense" {{ 'selected' if filter_type == 'expense' }}>Expense</option></select></div>
                     <div class="col-md-3"><label class="form-label">Filter by category</label><select name="category" class="form-select"><option value="">All categories</option>{% for item in categories %}<option value="{{ item }}" {{ 'selected' if filter_category == item }}>{{ item }}</option>{% endfor %}</select></div>
-                    <div class="col-md-auto"><button class="btn btn-outline-primary">Apply filters</button></div>
+                    {% if accounts %}<div class="col-md-3"><label class="form-label">Filter by account</label><select name="account" class="form-select"><option value="">All accounts</option>{% for item in accounts %}<option value="{{ item }}" {{ 'selected' if filter_account == item }}>{{ item }}</option>{% endfor %}</select></div>{% endif %}<div class="col-md-auto"><button class="btn btn-outline-primary">Apply filters</button></div>
                     <div class="col-md-auto"><a href="{{ url_for('transactions.index') }}" class="btn btn-light">Clear</a></div>
                 </form>
             <div class="table-responsive">
@@ -63,7 +63,7 @@
                         <tr>
                             <td>{{ transaction.transaction_date }}</td>
                             <td>{{ transaction.category }}</td>
-                            <td>{{ transaction.description or "-" }}</td>
+                            <td>{{ transaction.description or "-" }}{% if transaction.account %}<div class="small text-muted">{{ transaction.account }}</div>{% endif %}</td>
                             <td><span class="badge {{ 'text-bg-success' if transaction.transaction_type == 'income' else 'text-bg-danger' }}">{{ transaction.transaction_type.title() }}</span></td>
                             <td>{{ transaction.amount_cents|usd }}</td>
                             <td class="d-flex gap-2">
