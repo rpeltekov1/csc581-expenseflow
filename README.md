@@ -26,10 +26,10 @@ python -m pytest -q
 `render.yaml` is a Render Blueprint: a free PostgreSQL database and a free Python web service running `gunicorn app:app`, health-checked at `/healthz`.
 
 1. In Render, choose New, then Blueprint, and pick this repository (grant Render's GitHub app access to it if asked).
-2. When prompted for `DEMO_PASSWORD`, enter a password for the demo account, or leave it empty to skip the demo account.
+2. When prompted for `DEMO_PASSWORD`, enter a password for the demo account if you want to log in to it by email, or leave it empty.
 3. Apply. Render creates the database, generates `SECRET_KEY`, builds and starts the app.
 
-Each start resets `demo@expenseflow.app` to three months of sample data when `DEMO_PASSWORD` is set; other accounts are untouched. Locally: `DEMO_PASSWORD=... flask --app app seed-demo`. The free database expires 30 days after creation, and the free service sleeps after 15 idle minutes, so open the site a minute before a demo.
+Each start resets `demo@expenseflow.app` to three months of sample data; other accounts are untouched. The "Try the demo" button on the login page signs straight into it; `DEMO_PASSWORD`, when set, also lets it log in by email. Locally: `flask --app app seed-demo`. The free database expires 30 days after creation, and the free service sleeps after 15 idle minutes, so open the site a minute before a demo.
 
 ## Structure
 
@@ -54,7 +54,8 @@ Each start resets `demo@expenseflow.app` to three months of sample data when `DE
 | `SECRET_KEY` | `dev-only-change-me` | Signs session cookies; set a real value in any deployment. |
 | `DATABASE_URL` | SQLite file in `instance/` | Any SQLAlchemy URL; Render's `postgresql://` URL works as given. |
 | `SESSION_COOKIE_SECURE` | unset | `1` sends the login cookie over HTTPS only; set on Render. |
-| `DEMO_PASSWORD` | unset | Password for the demo account; when set, starts seed it. |
+| `DEMO_PASSWORD` | unset | Optional password for the demo account; without it the account is reached only through the button. |
+| `DEMO_LOGIN` | `1` | `0` removes the "Try the demo" button and its route. |
 | `FLASK_DEBUG` | unset | `1` turns on the debugger for local runs only. |
 
 ## Documentation
