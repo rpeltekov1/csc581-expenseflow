@@ -1,0 +1,28 @@
+# Render Blueprint: Dashboard > New > Blueprint, pick this repository.
+# Free plans. The free database expires 30 days after it is created; the web
+# service sleeps after 15 idle minutes and takes about a minute to wake.
+databases:
+  - name: expenseflow-db
+    plan: free
+    databaseName: expenseflow
+    user: expenseflow
+services:
+  - type: web
+    name: expenseflow
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # With DEMO_PASSWORD set, each start resets the demo account to its sample data.
+    startCommand: sh -c 'if [ -n "$DEMO_PASSWORD" ]; then flask --app app seed-demo; fi; exec gunicorn app:app --workers 2 --bind 0.0.0.0:$PORT'
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: DATABASE_URL
+        fromDatabase: { name: expenseflow-db, property: connectionString }
+      - key: SECRET_KEY
+        generateValue: true
+      - key: SESSION_COOKIE_SECURE
+        value: "1"
+      - key: DEMO_PASSWORD
+        sync: false
