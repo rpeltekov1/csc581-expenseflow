@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Import · ExpenseFlow</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body>
+    <header class="topbar">
+        <div class="container page-wrap d-flex align-items-center justify-content-between">
+            <div class="brand"><span class="brand-mark">$</span><span>ExpenseFlow</span></div>
+            <div class="d-flex gap-2">
+                <a class="btn btn-sm btn-light" href="{{ url_for('transactions.index') }}">Dashboard</a>
+                <a class="btn btn-sm btn-outline-light" href="{{ url_for('reports.summary') }}">Reports</a>
+            </div>
+        </div>
+    </header>
+    <main class="container page-wrap py-4">
+        <section class="page-heading">
+            <div class="eyebrow">Import</div>
+            <h1>Bring in a bank or card statement</h1>
+            <p>Download your transactions from your bank or card website as CSV or OFX and upload the file here. Every line is added at once and filed under a category by your merchant rules.</p>
+        </section>
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+            {% for category, message in messages %}<div class="alert alert-{{ category }} py-2" role="alert">{{ message }}</div>{% endfor %}
+        {% endwith %}
+
+        <section class="panel">
+            <div class="panel-heading"><div><h2>Upload a statement</h2><p>Lines already imported into the same account are skipped, so re-uploading is safe. <a href="{{ url_for('static', filename='sample-statement.csv') }}" download>Download a sample statement</a> to try it.</p></div></div>
+            <form action="{{ url_for('importer.upload') }}" method="post" enctype="multipart/form-data" class="row g-3"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="col-md-4"><label class="form-label" for="statement">Statement file (CSV, OFX or QFX)</label><input id="statement" name="statement" type="file" accept=".csv,.ofx,.qfx,text/csv" class="form-control" required></div>
+                <div class="col-md-3"><label class="form-label" for="account">Account</label><input id="account" name="account" class="form-control" list="account-names" maxlength="60" placeholder="Visa card" required>
+                    <datalist id="account-names">{% for a in accounts %}<option value="{{ a.name }}">{% endfor %}</datalist></div>
+                <div class="col-md-3"><label class="form-label" for="charges">Purchases appear as</label><select id="charges" name="charges" class="form-select"><option value="negative">Negative (most banks)</option><option value="positive">Positive (some cards)</option></select></div>
+                <div class="col-md-2 d-flex align-items-end"><button class="btn btn-primary w-100">Import</button></div>
+            </form>
+        </section>
+
+        {% if accounts %}
+        <section class="panel">
+            <div class="panel-heading"><div><h2>Your accounts</h2><p>Every bank account and card in one view.</p></div></div>
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead><tr><th scope="col">Account</th><th scope="col">Transactions</th><th scope="col">Income</th><th scope="col">Spending</th></tr></thead>
+                    <tbody>
+                    {% for a in accounts %}
+                        <tr><td><a href="{{ url_for('transactions.index', account=a.name) }}">{{ a.name }}</a></td><td>{{ a.count }}</td><td>{{ a.income|usd }}</td><td>{{ a.expense|usd }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        {% endif %}
+
+        <section class="panel">
+            <div class="panel-heading"><div><h2>Merchant rules</h2><p>Set a rule once: any statement line whose description contains the merchant text goes to that category, now and in every future import.{% if uncategorized %} {{ uncategorized }} transaction{{ '' if uncategorized == 1 else 's' }} still need{{ 's' if uncategorized == 1 else '' }} a category.{% endif %}</p></div></div>
+            <form action="{{ url_for('importer.add_rule') }}" method="post" class="row g-3 mb-3"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="col-md-5"><label class="form-label" for="pattern">Description contains</label><input id="pattern" name="pattern" class="form-control" maxlength="60" placeholder="TRADER JOE" required></div>
+                <div class="col-md-5"><label class="form-label" for="category">Category</label><input id="category" name="category" class="form-control" maxlength="60" placeholder="Groceries" required></div>
+                <div class="col-md-2 d-flex align-items-end"><button class="btn btn-outline-primary w-100">Save rule</button></div>
+            </form>
+            {% if rules %}
+            <div class="table-responsive">
+                <table class="table align-middle">
+                    <thead><tr><th scope="col">Description contains</th><th scope="col">Category</th><th scope="col">Actions</th></tr></thead>
+                    <tbody>
+                    {% for rule in rules %}
+                        <tr><td>{{ rule.pattern }}</td><td>{{ rule.category }}</td><td>
+                            <form action="{{ url_for('importer.delete_rule', rule_id=rule.id) }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger">Delete</button></form>
+                        </td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% else %}
+            <p class="empty-state">No rules of your own yet.</p>
+            {% endif %}
+            <details>
+                <summary>Built-in rules for common merchants (your rules win)</summary>
+                <p class="mt-2 mb-0 small">{% for pattern, category in builtin_rules %}{{ pattern }} → {{ category }}{{ ', ' if not loop.last }}{% endfor %}. A Category column in the statement is used before these.</p>
+            </details>
+        </section>
+    </main>
+</body>
+</html>
