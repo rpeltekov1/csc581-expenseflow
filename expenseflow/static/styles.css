@@ -111,3 +111,71 @@ body {
     .panel { padding: 18px; }
     .table td, .table th { padding: 12px 8px; }
 }
+/* Accessible fallback tables for screen readers */
+.visually-hidden {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+}
+html,
+body {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+
+@media (max-width: 575.98px) {
+    .container,
+    .page-wrap {
+        width: 100%;
+        max-width: 100%;
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    .topbar .container {
+        flex-wrap: wrap;
+        gap: 12px;
+    }
+
+    .topbar .d-flex {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .page-heading {
+        padding: 28px 0 18px;
+    }
+
+    .page-heading h1 {
+        font-size: 2rem;
+    }
+
+    .panel {
+        padding: 16px;
+        overflow: hidden;
+    }
+
+    form.row > [class*="col-"] {
+        width: 100%;
+    }
+
+    .table-responsive {
+        max-width: 100%;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    .table {
+        min-width: 650px;
+    }
+
+    .btn {
+        min-height: 40px;
+    }
+}
