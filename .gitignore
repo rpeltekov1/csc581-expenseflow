@@ -4,3 +4,4 @@ __pycache__/
 expenses.db
 .DS_Store
 __MACOSX/
+instance/
