@@ -13,7 +13,7 @@
         <header class="topbar">
             <div class="container page-wrap d-flex align-items-center justify-content-between">
                 <div class="brand"><span class="brand-mark">$</span><span>ExpenseFlow</span></div>
-                <form class="topbar-note d-flex align-items-center gap-2 m-0" action="{{ url_for('auth.logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><a class="btn btn-sm btn-light" href="{{ url_for('importer.page') }}">Import</a><a class="btn btn-sm btn-light" href="{{ url_for('reports.summary') }}">Reports</a><span>{{ g.user.email }}</span><button class="btn btn-sm btn-outline-light">Log out</button></form>
+                <form class="topbar-note d-flex align-items-center gap-2 m-0" action="{{ url_for('auth.logout') }}" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><a class="btn btn-sm btn-light" href="{{ url_for('importer.page') }}">Import</a><a class="btn btn-sm btn-light" href="{{ url_for('reports.summary') }}">Reports</a><a class="btn btn-sm btn-light" href="{{ url_for('analysis.page') }}">Analysis</a><span>{{ g.user.email }}</span><button class="btn btn-sm btn-outline-light">Log out</button></form>
             </div>
         </header>
 

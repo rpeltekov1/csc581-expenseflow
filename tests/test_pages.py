@@ -1,7 +1,7 @@
 import pytest
 
 
-@pytest.mark.parametrize("path", ["/", "/reports/"])
+@pytest.mark.parametrize("path", ["/", "/reports/", "/analysis/"])
 def test_dashboard_and_reports_are_mobile_ready(client, path):
     response = client.get(path)
 
