@@ -54,6 +54,8 @@ def test_monthly_chart_has_matching_accessible_fallback_table(client):
     assert "$250.25" in html
     assert "$749.75" in html
     assert "$30.00" in html
+    assert "Rent" in html
+    assert "$200.00" in html
     assert "-$30.00" in html
     
 def test_csv_export(client):

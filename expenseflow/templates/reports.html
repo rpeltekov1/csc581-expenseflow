@@ -52,9 +52,12 @@
                             <caption>Spending totals by category</caption>
                             <thead><tr><th scope="col">Category</th><th scope="col">Amount spent</th></tr></thead>
                             <tbody>
-                            {% for category in chart.categories %}
-                                <tr><th scope="row">{{ category }}</th><td>{{ chart.category_totals[loop.index0]|usd }}</td></tr>
-                            {% endfor %}
+                            {% for c in categories %}
+<tr>
+    <th scope="row">{{ c.category }}</th>
+    <td>{{ c.total|usd }}</td>
+</tr>
+{% endfor %}
                             </tbody>
                         </table>
                     </section>
@@ -95,7 +98,6 @@
             maximumFractionDigits: 2
         });
 
-    // بقیه‌ی کد Chart.js از اینجا ادامه پیدا کند
 
         // Okabe-Ito palette: distinguishable for common forms of colour blindness.
         const colors = {
