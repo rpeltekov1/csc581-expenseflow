@@ -39,6 +39,7 @@ def create_app(test_config=None):
     app.add_template_filter(format_cents, "money")
     app.add_template_filter(format_usd, "usd")
 
+    from .analysis import bp as analysis_bp
     from .auth import bp as auth_bp
     from .importer import bp as importer_bp
     from .reports import bp as reports_bp
@@ -48,6 +49,7 @@ def create_app(test_config=None):
     app.register_blueprint(transactions_bp)
     app.register_blueprint(reports_bp)
     app.register_blueprint(importer_bp)
+    app.register_blueprint(analysis_bp)
 
     @app.get("/healthz")
     @csrf.exempt

@@ -17,17 +17,22 @@ flowchart LR
             Auth["auth blueprint<br/>register, login, logout"]
             Tx["transactions blueprint<br/>dashboard, add, edit, delete"]
             Rep["reports blueprint<br/>summary, CSV"]
+            Ana["analysis blueprint<br/>key settings, preview, run"]
+            LLM["llm<br/>provider calls, key encryption"]
             Money["money<br/>cents parse/format"]
             DB["db<br/>SQLAlchemy Core"]
             Views["Jinja templates"]
         end
         PG[("PostgreSQL 16")]
     end
+    Prov["Anthropic or OpenAI API<br/>(user's own key)"]
     Browser -- "HTTPS, session cookie, CSRF token" --> Factory
-    Factory --> Auth & Tx & Rep
-    Auth & Tx & Rep --> DB
+    Factory --> Auth & Tx & Rep & Ana
+    Auth & Tx & Rep & Ana --> DB
+    Ana --> LLM
+    LLM -- "HTTPS, 20 s timeout, previewed payload only" --> Prov
     Tx & Rep --> Money
-    Auth & Tx & Rep --> Views
+    Auth & Tx & Rep & Ana --> Views
     DB -- "psycopg 3" --> PG
 ```
 
@@ -37,6 +42,8 @@ flowchart LR
 | `auth` | Accounts, sessions, login guard | `/register`, `/login`, `/logout` | FR-01, FR-02, NFR-02, NFR-04 |
 | `transactions` | Dashboard, validation, CRUD | `/`, `/transactions`, `/transactions/<id>/edit`, `/transactions/<id>/delete` | FR-03 to FR-08 |
 | `reports` | Monthly summary, category chart, CSV | `/reports/`, `/reports/export.csv` | FR-09 to FR-11, NFR-04 |
+| `analysis` (+ `analysis_data`) | Analysis page: save or delete the user's provider, model and key; build the minimised payload; preview it; send it; fall back to a cached sample answer | `/analysis/`, `/analysis/key`, `/analysis/key/delete`, `/analysis/preview`, `/analysis/run` | FR-12 to FR-15, NFR-11, NFR-12 |
+| `llm` | One function per provider (official `anthropic` and `openai` SDKs) returning one normalised result; maps SDK errors to short messages; encrypts keys with Fernet under an HKDF-SHA256 key derived from `SECRET_KEY` | `ask`, `encrypt_key`, `decrypt_key` | FR-14, NFR-10, NFR-12 |
 | `money` | Integer-cent arithmetic and display | `parse_amount`, `format_usd` | NFR-05 |
 | `db` | Schema and every query, always scoped to the signed-in user | functions taking `user_id` | NFR-01, NFR-06 |
 
@@ -45,6 +52,7 @@ flowchart LR
 ```mermaid
 erDiagram
     USERS ||--o{ TRANSACTIONS : owns
+    USERS ||--o| LLM_SETTINGS : "has at most one"
     USERS {
         int id PK
         string email UK "lower-cased"
@@ -59,6 +67,14 @@ erDiagram
         string category "max 60"
         string description "max 200, optional"
         date transaction_date
+    }
+    LLM_SETTINGS {
+        int user_id PK,FK "on delete cascade"
+        string provider "anthropic | openai"
+        string model "max 80"
+        text key_encrypted "Fernet token"
+        string key_last4 "shown to the user"
+        datetime updated_at
     }
 ```
 
@@ -99,6 +115,9 @@ sequenceDiagram
 | Integer cents | `REAL` dollars; `NUMERIC` | Exact sums on both databases with plain integers. |
 | Render Blueprint (`render.yaml`) | Manual dashboard setup | Infrastructure is versioned and reproducible from the repository. |
 | Demo account reset on start | Manual seeding | The presentation always starts from known data. |
+| Each user brings their own model key, stored encrypted | One server key for everyone; keys kept only in the browser session | A shared key would bill every visitor's questions to the team; the session cookie is signed but readable, so a key there would be exposed. Fernet under a key derived from `SECRET_KEY` needs no extra secret; the cost is that rotating `SECRET_KEY` means users re-enter their keys. |
+| Aggregates by default, rows opt-in and masked, preview before send | Send every transaction | Data minimisation: most questions need only monthly and category totals, and the user sees exactly what leaves the app. |
+| 20 s timeout, no retries, 20 s deadline on the whole call, cached sample answer on failure | SDK defaults (10 min, 2 retries) | gunicorn kills a sync worker after 30 s; a failed call must still give the demo a useful page. |
 
 ## Screenshots
 

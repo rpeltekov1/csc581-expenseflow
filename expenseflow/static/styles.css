@@ -105,6 +105,14 @@ body {
 
 .empty-state { color: var(--muted); padding: 42px 12px !important; }
 
+/* Analysis page: model answers are plain text, autoescaped, line breaks kept. */
+.analysis-output { white-space: pre-wrap; line-height: 1.65; max-width: 78ch; color: var(--ink); }
+.payload-preview { max-height: 420px; overflow: auto; background: #fafaff; border: 1px solid var(--line); border-radius: 9px; padding: 14px; font-size: .8rem; white-space: pre-wrap; word-break: break-word; margin: 0; }
+.preset-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.preset-list .btn { min-height: 34px; font-weight: 600; text-align: left; }
+.text-bg-warning { background: #fff4cc !important; color: #8a6d00 !important; }
+.analysis-page details > summary { color: var(--purple); cursor: pointer; font-weight: 650; }
+
 @media (max-width: 767px) {
     .topbar-note { display: none; }
     .page-heading { padding: 30px 0 20px; }

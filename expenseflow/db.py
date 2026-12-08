@@ -4,6 +4,7 @@ DATABASE_URL selects the store. Unset means a SQLite file in the instance folder
 local runs; Render supplies a postgresql:// URL, which is rewritten to use psycopg 3.
 """
 from collections import Counter
+from datetime import datetime, timezone
 import os
 
 from flask import current_app, g
@@ -17,6 +18,7 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    Text,
     and_,
     case,
     create_engine,
@@ -62,6 +64,18 @@ rules = Table(
     Column("pattern", String(60), nullable=False),
     Column("category", String(60), nullable=False),
     UniqueConstraint("user_id", "pattern", name="uq_rule_pattern"),
+)
+
+# Each user's own language-model provider, model and API key (Fernet-encrypted; see llm.py).
+llm_settings = Table(
+    "llm_settings",
+    metadata,
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), primary_key=True),
+    Column("provider", String(20), nullable=False),
+    Column("model", String(80), nullable=False),
+    Column("key_encrypted", Text, nullable=False),
+    Column("key_last4", String(4), nullable=False),
+    Column("updated_at", DateTime, nullable=False),
 )
 
 
@@ -293,3 +307,100 @@ def set_category(user_id, transaction_ids, category):
             .where(transactions.c.user_id == user_id, transactions.c.id.in_(transaction_ids))
             .values(category=category)
         )
+
+
+def _window(user_id, since, until=None):
+    conditions = [transactions.c.user_id == user_id, transactions.c.transaction_date >= since]
+    if until is not None:
+        conditions.append(transactions.c.transaction_date <= until)
+    return and_(*conditions)
+
+
+def monthly_by_category(user_id, since, until=None):
+    """Totals per (month, type, category) from `since` (a date computed in Python) to `until`."""
+    year = func.extract("year", transactions.c.transaction_date)
+    month = func.extract("month", transactions.c.transaction_date)
+    t = transactions.c
+    query = (
+        select(
+            year.label("year"),
+            month.label("month"),
+            t.transaction_type,
+            t.category,
+            func.sum(t.amount_cents).label("total"),
+        )
+        .where(_window(user_id, since, until))
+        .group_by(year, month, t.transaction_type, t.category)
+        .order_by(year, month, t.category)
+    )
+    return [
+        {
+            "month": f"{int(r['year']):04d}-{int(r['month']):02d}",
+            "type": r["transaction_type"],
+            "category": r["category"],
+            "total": int(r["total"]),
+        }
+        for r in get_conn().execute(query).mappings()
+    ]
+
+
+def expense_by_description(user_id, since, until=None):
+    """Spending and count per distinct description; merchants are grouped from these in Python."""
+    t = transactions.c
+    query = (
+        select(t.description, func.sum(t.amount_cents).label("total"), func.count().label("count"))
+        .where(_window(user_id, since, until), t.transaction_type == "expense", t.description.is_not(None))
+        .group_by(t.description)
+    )
+    return [
+        {"description": r["description"], "total": int(r["total"]), "count": int(r["count"])}
+        for r in get_conn().execute(query).mappings()
+    ]
+
+
+def account_names_since(user_id, since, until=None):
+    """Distinct account names in the window; None stands for rows typed in by hand."""
+    query = select(transactions.c.account).where(_window(user_id, since, until)).distinct()
+    return [row[0] for row in get_conn().execute(query)]
+
+
+def rows_since(user_id, since, limit, until=None):
+    """Up to `limit` rows in the window, newest first, without ids."""
+    t = transactions.c
+    query = (
+        select(t.transaction_date, t.transaction_type, t.amount_cents, t.category, t.account, t.description)
+        .where(_window(user_id, since, until))
+        .order_by(t.transaction_date.desc(), t.id.desc())
+        .limit(limit)
+    )
+    return get_conn().execute(query).mappings().all()
+
+
+def get_llm_settings(user_id):
+    return get_conn().execute(select(llm_settings).where(llm_settings.c.user_id == user_id)).mappings().first()
+
+
+def save_llm_settings(user_id, provider, model, key_encrypted=None, key_last4=None, now=None):
+    """Insert or update in one statement; without a new key, only the provider and model change.
+
+    With a key this is an upsert (INSERT ... ON CONFLICT DO UPDATE, which SQLite and
+    PostgreSQL both support), so two overlapping first saves cannot both try to insert.
+    Without a key the row must already exist, and only it is updated.
+    """
+    updated_at = now or datetime.now(timezone.utc).replace(tzinfo=None)
+    values = {"provider": provider, "model": model, "updated_at": updated_at}
+    conn = get_conn()
+    if key_encrypted is None:
+        conn.execute(llm_settings.update().where(llm_settings.c.user_id == user_id).values(**values))
+        return
+    values.update(key_encrypted=key_encrypted, key_last4=key_last4)
+    if conn.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    statement = insert(llm_settings).values(user_id=user_id, **values)
+    conn.execute(statement.on_conflict_do_update(index_elements=[llm_settings.c.user_id], set_=values))
+
+
+def delete_llm_settings(user_id):
+    get_conn().execute(llm_settings.delete().where(llm_settings.c.user_id == user_id))
