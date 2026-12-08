@@ -52,13 +52,14 @@ def index():
     filter_type = request.args.get("type", "").strip()
     if filter_type not in TYPES:
         filter_type = ""
-    filter_category = request.args.get("category", "").strip()
+    filter_category = request.args.get("category", "").replace("\x00", "").strip()
+    filter_account = request.args.get("account", "").replace("\x00", "").strip()
 
     user_id = g.user["id"]
-    sums = db.totals(user_id, filter_type, filter_category)
+    sums = db.totals(user_id, filter_type, filter_category, filter_account)
     return render_template(
         "index.html",
-        transactions=db.list_transactions(user_id, filter_type, filter_category),
+        transactions=db.list_transactions(user_id, filter_type, filter_category, filter_account),
         income=sums["income"],
         expense=sums["expense"],
         balance=sums["income"] - sums["expense"],
@@ -66,6 +67,8 @@ def index():
         categories=db.categories(user_id),
         filter_type=filter_type,
         filter_category=filter_category,
+        accounts=[a["name"] for a in db.accounts(user_id)],
+        filter_account=filter_account,
     )
 
 

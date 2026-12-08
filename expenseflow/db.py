@@ -3,6 +3,7 @@
 DATABASE_URL selects the store. Unset means a SQLite file in the instance folder for
 local runs; Render supplies a postgresql:// URL, which is rewritten to use psycopg 3.
 """
+from collections import Counter
 import os
 
 from flask import current_app, g
@@ -19,7 +20,9 @@ from sqlalchemy import (
     and_,
     case,
     create_engine,
+    UniqueConstraint,
     func,
+    inspect,
     select,
 )
 
@@ -44,8 +47,21 @@ transactions = Table(
     Column("category", String(60), nullable=False),
     Column("description", String(200)),
     Column("transaction_date", Date, nullable=False),
+    # Which bank or card the row came from; empty for rows typed in by hand.
+    Column("account", String(60)),
     CheckConstraint("amount_cents > 0", name="ck_amount_positive"),
     CheckConstraint("transaction_type IN ('income', 'expense')", name="ck_type"),
+)
+
+# Merchant rules: a statement line whose description contains `pattern` is filed under `category`.
+rules = Table(
+    "rules",
+    metadata,
+    Column("id", Integer, primary_key=True),
+    Column("user_id", Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True),
+    Column("pattern", String(60), nullable=False),
+    Column("category", String(60), nullable=False),
+    UniqueConstraint("user_id", "pattern", name="uq_rule_pattern"),
 )
 
 
@@ -64,7 +80,16 @@ def init_app(app):
         url = "sqlite:///" + os.path.join(app.instance_path, "expenses.db")
     app.extensions["engine"] = create_engine(normalize_url(url), pool_pre_ping=True)
     metadata.create_all(app.extensions["engine"])
+    _add_missing_columns(app.extensions["engine"])
     app.teardown_appcontext(_close_connection)
+
+
+def _add_missing_columns(engine):
+    """create_all makes new tables but never alters old ones; add columns added since."""
+    existing = {c["name"] for c in inspect(engine).get_columns("transactions")}
+    if "account" not in existing:
+        with engine.begin() as conn:
+            conn.exec_driver_sql("ALTER TABLE transactions ADD COLUMN account VARCHAR(60)")
 
 
 def get_conn():
@@ -81,31 +106,33 @@ def _close_connection(exc):
         conn.close()
 
 
-def _filters(user_id, filter_type=None, filter_category=None):
+def _filters(user_id, filter_type=None, filter_category=None, filter_account=None):
     conditions = [transactions.c.user_id == user_id]
     if filter_type:
         conditions.append(transactions.c.transaction_type == filter_type)
     if filter_category:
         conditions.append(transactions.c.category == filter_category)
+    if filter_account:
+        conditions.append(transactions.c.account == filter_account)
     return and_(*conditions)
 
 
-def list_transactions(user_id, filter_type=None, filter_category=None):
+def list_transactions(user_id, filter_type=None, filter_category=None, filter_account=None):
     query = (
         select(transactions)
-        .where(_filters(user_id, filter_type, filter_category))
+        .where(_filters(user_id, filter_type, filter_category, filter_account))
         .order_by(transactions.c.transaction_date.desc(), transactions.c.id.desc())
     )
     return get_conn().execute(query).mappings().all()
 
 
-def totals(user_id, filter_type=None, filter_category=None):
+def totals(user_id, filter_type=None, filter_category=None, filter_account=None):
     amount = transactions.c.amount_cents
     kind = transactions.c.transaction_type
     query = select(
         func.coalesce(func.sum(case((kind == "income", amount), else_=0)), 0).label("income"),
         func.coalesce(func.sum(case((kind == "expense", amount), else_=0)), 0).label("expense"),
-    ).where(_filters(user_id, filter_type, filter_category))
+    ).where(_filters(user_id, filter_type, filter_category, filter_account))
     row = get_conn().execute(query).mappings().one()
     return {"income": int(row["income"]), "expense": int(row["expense"])}
 
@@ -199,3 +226,70 @@ def expense_by_category(user_id):
         .order_by(total.desc())
     )
     return [{"category": r["category"], "total": int(r["total"])} for r in get_conn().execute(query).mappings()]
+
+
+def accounts(user_id):
+    """Each imported account with its row count, income and spending."""
+    amount = transactions.c.amount_cents
+    kind = transactions.c.transaction_type
+    query = (
+        select(
+            transactions.c.account,
+            func.count().label("count"),
+            func.coalesce(func.sum(case((kind == "income", amount), else_=0)), 0).label("income"),
+            func.coalesce(func.sum(case((kind == "expense", amount), else_=0)), 0).label("expense"),
+        )
+        .where(transactions.c.user_id == user_id, transactions.c.account.is_not(None))
+        .group_by(transactions.c.account)
+        .order_by(transactions.c.account)
+    )
+    return [
+        {"name": r["account"], "count": int(r["count"]), "income": int(r["income"]), "expense": int(r["expense"])}
+        for r in get_conn().execute(query).mappings()
+    ]
+
+
+def transaction_keys(user_id):
+    """How many rows share each (date, amount, type, description, account), to skip re-imported lines."""
+    t = transactions.c
+    query = select(t.transaction_date, t.amount_cents, t.transaction_type, t.description, t.account).where(
+        t.user_id == user_id
+    )
+    return Counter(tuple(row) for row in get_conn().execute(query))
+
+
+def list_rules(user_id):
+    query = select(rules).where(rules.c.user_id == user_id).order_by(rules.c.pattern)
+    return get_conn().execute(query).mappings().all()
+
+
+def save_rule(user_id, pattern, category):
+    """Add a rule, or change the category of an existing rule with the same pattern."""
+    conn = get_conn()
+    existing = conn.execute(
+        select(rules.c.id).where(rules.c.user_id == user_id, rules.c.pattern == pattern)
+    ).first()
+    if existing is None:
+        conn.execute(rules.insert().values(user_id=user_id, pattern=pattern, category=category))
+    else:
+        conn.execute(rules.update().where(rules.c.id == existing[0]).values(category=category))
+
+
+def delete_rule(user_id, rule_id):
+    get_conn().execute(rules.delete().where(rules.c.id == rule_id, rules.c.user_id == user_id))
+
+
+def list_by_category(user_id, category):
+    query = select(transactions).where(
+        transactions.c.user_id == user_id, transactions.c.category == category
+    )
+    return get_conn().execute(query).mappings().all()
+
+
+def set_category(user_id, transaction_ids, category):
+    if transaction_ids:
+        get_conn().execute(
+            transactions.update()
+            .where(transactions.c.user_id == user_id, transactions.c.id.in_(transaction_ids))
+            .values(category=category)
+        )

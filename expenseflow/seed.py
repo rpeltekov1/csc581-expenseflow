@@ -1,9 +1,11 @@
 """Demo data for the live presentation: `flask --app app seed-demo`.
 
-Creates demo@expenseflow.app with three months of plausible transactions. The password
+Creates demo@expenseflow.app with three months of plausible transactions in a checking
+account and one merchant rule, so the live demo can import the sample card statement
+(expenseflow/static/sample-statement.csv) as a second account. The password
 comes from DEMO_PASSWORD, so it never lives in the repository; without it the account gets
 a random password and is reached only through the "Try the demo" button. Re-running
-replaces the demo user's transactions and leaves every other account alone.
+replaces the demo user's transactions and rules and leaves every other user alone.
 """
 import os
 import secrets
@@ -31,6 +33,9 @@ MONTHLY = [
     (26, "expense", "Groceries", "Weekly groceries", 9120),
 ]
 
+DEMO_ACCOUNT = "Checking"
+DEMO_RULES = [("SUNSET YOGA", "Health")]
+
 
 def seed_demo(months=3):
     password = os.environ.get("DEMO_PASSWORD")
@@ -48,6 +53,9 @@ def seed_demo(months=3):
                 .values(password_hash=generate_password_hash(password))
             )
         db.get_conn().execute(db.transactions.delete().where(db.transactions.c.user_id == user_id))
+        db.get_conn().execute(db.rules.delete().where(db.rules.c.user_id == user_id))
+    for pattern, category in DEMO_RULES:
+        db.save_rule(user_id, pattern, category)
     first = date.today().replace(day=1)
     for back in range(months - 1, -1, -1):
         month_start = (first - timedelta(days=28 * back)).replace(day=1)
@@ -63,6 +71,7 @@ def seed_demo(months=3):
                     "category": category,
                     "description": description,
                     "transaction_date": when,
+                    "account": DEMO_ACCOUNT,
                 },
             )
     return user_id

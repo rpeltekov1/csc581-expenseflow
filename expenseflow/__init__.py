@@ -28,6 +28,8 @@ def create_app(test_config=None):
         SESSION_COOKIE_SECURE=os.environ.get("SESSION_COOKIE_SECURE") == "1",
         # The "Try the demo" button on the login page; DEMO_LOGIN=0 removes it.
         DEMO_LOGIN=os.environ.get("DEMO_LOGIN", "1") != "0",
+        # Statement uploads: a year of card activity is well under this.
+        MAX_CONTENT_LENGTH=2 * 1024 * 1024,
     )
     if test_config:
         app.config.update(test_config)
@@ -38,12 +40,14 @@ def create_app(test_config=None):
     app.add_template_filter(format_usd, "usd")
 
     from .auth import bp as auth_bp
+    from .importer import bp as importer_bp
     from .reports import bp as reports_bp
     from .transactions import bp as transactions_bp
 
     app.register_blueprint(auth_bp)
     app.register_blueprint(transactions_bp)
     app.register_blueprint(reports_bp)
+    app.register_blueprint(importer_bp)
 
     @app.get("/healthz")
     @csrf.exempt
