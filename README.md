@@ -39,6 +39,8 @@ Each start resets `demo@expenseflow.app` to three months of sample data; other a
 | `expenseflow/__init__.py` | Application factory: configuration, database, blueprints |
 | `expenseflow/reports.py` | Controller: monthly summary, spending by category (Chart.js), CSV export |
 | `expenseflow/importer.py`, `expenseflow/statements.py` | Controller and parser: bank and card statement import (CSV, OFX, QFX), merchant rules |
+| `expenseflow/analysis.py`, `expenseflow/analysis_data.py` | Controller and payload builder: Analysis page (bring-your-own-key spending questions), data minimisation, cached sample answer |
+| `expenseflow/llm.py` | Anthropic and OpenAI calls with one normalised result, error mapping, API-key encryption |
 | `expenseflow/auth.py` | Controller: register, log in, log out, login guard |
 | `expenseflow/transactions.py` | Controller: dashboard, add, edit, delete, validation |
 | `expenseflow/db.py` | Data access: schema and queries in SQLAlchemy Core, SQLite or PostgreSQL |
@@ -59,6 +61,8 @@ Each start resets `demo@expenseflow.app` to three months of sample data; other a
 | `DEMO_LOGIN` | `1` | `0` removes the "Try the demo" button and its route. |
 | `FLASK_DEBUG` | unset | `1` turns on the debugger for local runs only. |
 
+API keys saved on the Analysis page are encrypted with Fernet (from the `cryptography` package) under a key derived from `SECRET_KEY` with HKDF-SHA256 (salt `expenseflow-llm-key-v1`). Only the last four characters are ever shown, and keys are never logged or put in a page, flash message or payload. Rotating `SECRET_KEY` therefore makes every saved key unreadable: the Analysis page says so and each user enters their key again. There is no server-wide model key; without a user's own key the page shows a cached sample answer.
+
 ## Documentation
 
 `docs/srs.md` lists the functional and non-functional requirements with the tests that verify each; `docs/architecture.md` holds the component, data-model and sequence diagrams and the design decisions; `docs/verification.md` records the latest test run. They feed Sections 2 to 5 of the final report.
@@ -76,3 +80,7 @@ Each start resets `demo@expenseflow.app` to three months of sample data; other a
 Accounts with hashed passwords, each user seeing only their own data, and CSRF protection on every form; add, edit and delete income and expense transactions; filter by type and category; totals and balance on the dashboard; server-side validation of amount, type, category and date; a reports page with monthly income, expenses and net, spending by category in Chart.js, and CSV export; and statement import.
 
 Statement import: download transactions from any bank or card website as CSV (a signed Amount column, or Debit and Credit columns) or OFX/QFX, name the account, and upload it on the Import page. Every line is added at once under that account, lines already imported are skipped, and card payments are left out so spending is not counted twice. Each line is filed by the user's merchant rules ("TRADER JOE" goes to Groceries; the longest match wins), then by the statement's own Category column, then by built-in rules for common merchants. A new rule also moves matching Uncategorized transactions. The Import page lists every account side by side, and the dashboard filters by account. `expenseflow/static/sample-statement.csv` is a sample card statement for the demo; the demo account starts with a Checking account and one rule. Live bank linking (for example through Plaid) is future work: it needs API keys, a provider review and real credentials.
+
+Analysis: on the Analysis page a user saves their own Anthropic or OpenAI API key and model, asks a question about their spending (preset: "Where did my money go this month and what should I cut?"), previews the exact JSON that will be sent, and only then sends it. The answer is shown with the provider and the model that actually answered. With no key saved, or when the provider fails, times out or declines, the page shows a cached sample answer built from the same numbers and clearly labelled as not from a model, never an error page. Calls use the official `anthropic` and `openai` SDKs with a 20-second timeout and no retries, inside gunicorn's 30-second worker limit.
+
+Privacy: by default only aggregates for the last 12 calendar months leave ExpenseFlow: monthly income and spending, spending by category, the top 10 merchants (descriptions cut at the first `#`, `*` or digit) and account names. Individual transactions (date, type, amount, category, account, description; up to 500, newest first) are added only when the user ticks the opt-in box, and every run of 4 or more digits in descriptions and account names is replaced by `#`. No email address, user id or transaction id is ever sent. What is sent goes to the chosen provider under the user's own account and is subject to that provider's terms.
