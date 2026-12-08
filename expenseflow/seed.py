@@ -5,7 +5,8 @@ account and one merchant rule, so the live demo can import the sample card state
 (expenseflow/static/sample-statement.csv) as a second account. The password
 comes from DEMO_PASSWORD, so it never lives in the repository; without it the account gets
 a random password and is reached only through the "Try the demo" button. Re-running
-replaces the demo user's transactions and rules and leaves every other user alone.
+replaces the demo user's transactions and rules, removes any saved language-model key, and
+leaves every other user alone.
 """
 import os
 import secrets
@@ -54,6 +55,8 @@ def seed_demo(months=3):
             )
         db.get_conn().execute(db.transactions.delete().where(db.transactions.c.user_id == user_id))
         db.get_conn().execute(db.rules.delete().where(db.rules.c.user_id == user_id))
+        # Every "Try the demo" visitor shares this account, so no API key may outlive a reset.
+        db.delete_llm_settings(user_id)
     for pattern, category in DEMO_RULES:
         db.save_rule(user_id, pattern, category)
     first = date.today().replace(day=1)

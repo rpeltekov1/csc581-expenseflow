@@ -1,12 +1,16 @@
 """Analysis page: payload minimisation, encrypted key storage, provider fallbacks.
 
 No test reaches the network: provider calls are replaced, or the real SDK clients are given
-an in-memory httpx2 transport, and a guard makes any outside socket connection fail.
+an in-memory httpx2 transport, and a guard makes any outside socket connection fail. The
+guard also records each attempt and fails the test at teardown, because the SDKs catch the
+guard's error and turn it into an ordinary fallback.
 Keys are obviously fake strings.
 """
 import json
 import re
 import socket
+import threading
+import time
 from datetime import date
 from types import SimpleNamespace
 
@@ -18,6 +22,7 @@ from sqlalchemy import select
 
 from conftest import register
 from expenseflow import create_app, db, llm
+from expenseflow.seed import DEMO_EMAIL, seed_demo
 from expenseflow.analysis_data import (
     DEFAULT_QUESTION,
     MAX_RAW_ROWS,
@@ -31,6 +36,7 @@ from expenseflow.analysis_data import (
 FAKE_KEY = "sk-test-FAKE-0000-ABCD"
 TODAY = date(2026, 12, 7)
 SAMPLE_LABEL = "Sample answer (cached, not from a model)"
+UNREADABLE = "Your saved key can no longer be read because the server secret changed. Enter it again."
 ROUTES = [
     ("get", "/analysis/"),
     ("post", "/analysis/key"),
@@ -42,22 +48,31 @@ ROUTES = [
 
 @pytest.fixture(autouse=True)
 def no_network(monkeypatch):
-    """Any connection or lookup outside this machine fails the test loudly."""
+    """Any connection or lookup outside this machine is blocked and fails the test.
+
+    The SDKs catch the guard's AssertionError and turn it into a fallback answer, so the
+    attempt is also recorded and checked at teardown: a test cannot pass by accident.
+    """
     local = {"127.0.0.1", "::1", "localhost"}
     real_connect, real_getaddrinfo = socket.socket.connect, socket.getaddrinfo
+    attempts = []
 
     def connect(self, address):
         if isinstance(address, tuple) and address[0] not in local:
+            attempts.append(address[0])
             raise AssertionError(f"network call attempted to {address[0]}")
         return real_connect(self, address)
 
     def getaddrinfo(host, *args, **kwargs):
         if host not in local:
+            attempts.append(host)
             raise AssertionError(f"DNS lookup attempted for {host}")
         return real_getaddrinfo(host, *args, **kwargs)
 
     monkeypatch.setattr(socket.socket, "connect", connect)
     monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    yield attempts
+    assert attempts == [], f"outside network access attempted: {attempts}"
 
 
 def user_id(app, email="ross@example.com"):
@@ -149,7 +164,9 @@ def test_opt_in_rows_are_masked_capped_and_limited_to_twelve_months(app, client)
     assert payload["raw_rows_truncated"] is False and payload["raw_rows_cap"] == MAX_RAW_ROWS
     assert "TOO OLD" not in json.dumps(payload) and "2025-12" not in json.dumps(payload)
     assert mask_digits("CARD 1234567890") == "CARD ##########"
+    assert mask_digits("VISA 4412") == "VISA ####" and mask_digits("STORE 127") == "STORE 127"
     assert merchant_key("  uber   *trip 12345 ") == "UBER" and merchant_key("7-ELEVEN") == "7-ELEVEN"
+    assert merchant_key("123456789 ACH TRANSFER") == "######### ACH TRANSFER"
 
     add_rows(app, uid, [row(date(2026, 6, 1 + i % 28), 100 + i) for i in range(MAX_RAW_ROWS + 10)])
     payload = payload_for(app, uid, include_rows=True)
@@ -200,7 +217,9 @@ def test_rotated_secret_makes_saved_key_unreadable(app, client, monkeypatch):
     page = client.get("/analysis/").get_data(as_text=True)
     assert "can no longer be read because the server secret changed. Enter it again." in page
     body = client.post("/analysis/run", data={"question": "Q"}).get_data(as_text=True)
-    assert SAMPLE_LABEL in body and "server secret changed" in body and calls == []
+    # The answer's own reason line, not just the settings-panel warning that also mentions it.
+    assert f"<p>{UNREADABLE}</p>" in body and "No API key saved." not in body
+    assert SAMPLE_LABEL in body and calls == []
     assert "Saved. Key ending in WXYZ." in save_key(client, key="sk-test-FAKE-1111-WXYZ").get_data(as_text=True)
 
 
@@ -367,6 +386,153 @@ def test_csrf_enforced_on_key_save(tmp_path):
     app.extensions["engine"].dispose()
 
 
-def test_network_guard_is_active():
+def test_network_guard_is_active(no_network):
     with pytest.raises(AssertionError, match="example.invalid"):
         socket.create_connection(("example.invalid", 443), timeout=1)
+    assert no_network == ["example.invalid"]
+    no_network.clear()
+
+
+def test_network_guard_records_attempts_the_sdk_swallows(no_network, monkeypatch):
+    # A real client with no mock transport: the SDK catches the guard's error and falls back,
+    # so only the recorded attempt shows that code tried to leave the machine.
+    monkeypatch.setattr(llm, "_anthropic_client", lambda key: anthropic.Anthropic(
+        api_key=key, base_url="http://provider.invalid", max_retries=0))
+    result = llm.ask("anthropic", "claude-opus-5-5", FAKE_KEY, {"question": "Q"})
+    assert not result["ok"] and result["error"] == llm.ERRORS["connection"]
+    assert no_network == ["provider.invalid"]
+    no_network.clear()
+
+
+# --- review fixes: demo account, provider switch, masking, robustness -------------------
+
+def test_shared_demo_account_never_stores_or_uses_a_key(app, monkeypatch):
+    sent = []
+    monkeypatch.setattr(llm, "call_anthropic", lambda model, key, payload: sent.append(key) or ok_result(
+        "anthropic", model, payload))
+    visitor_a, visitor_b = app.test_client(), app.test_client()
+    assert visitor_a.post("/demo").status_code == 302 and visitor_b.post("/demo").status_code == 302
+    page = save_key(visitor_a).get_data(as_text=True)
+    assert "The shared demo account cannot store an API key" in page and "Saved. Key ending" not in page
+    assert 'id="api_key"' not in page
+    with app.app_context():
+        assert db.get_conn().execute(select(db.llm_settings)).first() is None
+
+    # A key left on the demo account from before this rule is ignored, then cleared on reseed.
+    demo_id = user_id(app, DEMO_EMAIL)
+    with app.app_context():
+        db.save_llm_settings(demo_id, "anthropic", "claude-opus-5-5", llm.encrypt_key("test", FAKE_KEY), "ABCD")
+    assert "ABCD" not in visitor_b.get("/analysis/").get_data(as_text=True)
+    body = visitor_b.post("/analysis/run", data={"question": "Q"}).get_data(as_text=True)
+    assert SAMPLE_LABEL in body and "No API key saved." in body and sent == []
+    with app.app_context():
+        seed_demo()
+    with app.app_context():
+        assert db.get_conn().execute(select(db.llm_settings)).first() is None
+
+
+def test_changing_provider_needs_that_providers_key(app, client, monkeypatch):
+    sent = []
+    monkeypatch.setattr(llm, "call_anthropic", lambda model, key, payload: sent.append(("anthropic", key)) or
+                        ok_result("anthropic", model, payload))
+    monkeypatch.setattr(llm, "call_openai", lambda model, key, payload: sent.append(("openai", key)) or
+                        ok_result("openai", model, payload))
+    save_key(client)
+    page = save_key(client, key="", provider="openai", model="gpt-6.2-sol").get_data(as_text=True)
+    assert "Enter your OpenAI API key." in page and "Saved. Key ending" not in page
+    with app.app_context():
+        stored = db.get_llm_settings(user_id(app))
+    assert stored["provider"] == "anthropic" and stored["model"] == "claude-opus-5-5"
+    client.post("/analysis/run", data={"question": "Q"})
+    assert sent == [("anthropic", FAKE_KEY)]
+    assert "Saved. Key ending in WXYZ." in save_key(
+        client, key="sk-test-FAKE-2222-WXYZ", provider="openai", model="gpt-6.2-sol").get_data(as_text=True)
+    client.post("/analysis/run", data={"question": "Q"})
+    assert sent[-1] == ("openai", "sk-test-FAKE-2222-WXYZ")
+
+
+def test_category_and_leading_digit_merchants_are_masked(app, client):
+    uid = user_id(app)
+    add_rows(app, uid, [
+        row(date(2026, 12, 2), 1000, "Loan 4111111111111111", "PAYMENT 5555666677778888"),
+        row(date(2026, 12, 3), 2000, "Bills", "123456789 ACH TRANSFER"),
+    ])
+    default = payload_for(app, uid, include_rows=False)
+    assert default["months"][0]["by_category"] == {"Bills": "20.00", "Loan ################": "10.00"}
+    assert {"merchant": "######### ACH TRANSFER", "spending": "20.00", "count": 1} in default["top_merchants"]
+    opted_in = payload_for(app, uid, include_rows=True)
+    assert {r["category"] for r in opted_in["raw_rows"]} == {"Bills", "Loan ################"}
+    for payload in (default, opted_in):
+        text = json.dumps(payload)
+        assert "4111111111111111" not in text and "123456789" not in text and "5555666677778888" not in text
+
+
+def test_include_rows_checkbox_is_off_by_default(client):
+    page = client.get("/analysis/").get_data(as_text=True)
+    checkbox = re.search(r'<input[^>]*id="include_rows"[^>]*>', page).group(0)
+    assert "checked" not in checkbox
+    preview = client.post("/analysis/preview", data={"question": DEFAULT_QUESTION}).get_data(as_text=True)
+    assert "raw_rows" not in preview
+
+
+def _html_200(request):
+    return httpx2.Response(200, headers={"content-type": "text/html"}, content=b"<html>Bad gateway</html>")
+
+
+@pytest.mark.parametrize(
+    "factory, provider, handler",
+    [
+        (_anthropic_with, "anthropic", _html_200),
+        (_anthropic_with, "anthropic", lambda request: httpx2.Response(200, json={})),
+        (_anthropic_with, "anthropic", lambda request: httpx2.Response(200, json={"content": None})),
+        (_openai_with, "openai", _html_200),
+        (_openai_with, "openai", lambda request: httpx2.Response(200, json={"choices": [{"message": None}]})),
+    ],
+)
+def test_malformed_provider_reply_falls_back_not_500(app, client, monkeypatch, factory, provider, handler):
+    app.config["PROPAGATE_EXCEPTIONS"] = False  # as in production: an escaped error would be a 500
+    monkeypatch.setattr(llm, f"_{provider}_client", factory(handler))
+    model = llm.DEFAULT_MODELS[provider]
+    save_key(client, provider=provider, model=model)
+    response = client.post("/analysis/run", data={"question": "Q"})
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert SAMPLE_LABEL in body and f"The provider did not answer: {llm.ERRORS['other']}" in body
+
+
+def test_whole_call_has_a_hard_deadline(monkeypatch):
+    release = threading.Event()
+    def slow(model, key, payload):
+        release.wait(5)  # a provider still trickling its reply
+        return ok_result("anthropic", model, payload)
+    monkeypatch.setattr(llm, "call_anthropic", slow)
+    monkeypatch.setattr(llm, "DEADLINE_SECONDS", 0.2)
+    started = time.monotonic()
+    result = llm.ask("anthropic", "claude-opus-5-5", FAKE_KEY, {"question": "Q"})
+    release.set()
+    assert time.monotonic() - started < 2
+    assert not result["ok"] and result["error"] == llm.ERRORS["timeout"]
+
+
+def test_real_clients_use_one_short_attempt():
+    # gunicorn's worker timeout is 30 s: the SDK defaults (600 s, 2 retries) would outlive it.
+    for client in (llm._anthropic_client(FAKE_KEY), llm._openai_client(FAKE_KEY)):
+        assert client.timeout == 20.0 and client.max_retries == 0
+    assert llm.DEADLINE_SECONDS == 20.0 and llm.ERRORS["timeout"].endswith("within 20 seconds.")
+
+
+def test_saving_a_key_when_another_save_just_inserted_the_row(app, client, monkeypatch):
+    # Two overlapping first saves: the other request's row appears after this one last looked,
+    # so any "is there a row yet?" check would still say no. The save must not fail.
+    uid = user_id(app)
+    with app.extensions["engine"].begin() as other:
+        other.execute(db.llm_settings.insert().values(
+            user_id=uid, provider="anthropic", model="claude-opus-5-5", key_encrypted="x", key_last4="ABCD",
+            updated_at=date(2026, 12, 7)))
+    with monkeypatch.context() as stale, app.app_context():
+        stale.setattr(db, "get_llm_settings", lambda user_id: None)
+        db.save_llm_settings(uid, "openai", "gpt-6.2-sol", llm.encrypt_key("test", FAKE_KEY), "WXYZ")
+    with app.app_context():
+        stored = db.get_llm_settings(uid)
+    assert stored["provider"] == "openai" and stored["key_last4"] == "WXYZ"
+    assert llm.decrypt_key("test", stored["key_encrypted"]) == FAKE_KEY

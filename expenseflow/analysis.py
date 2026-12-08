@@ -4,6 +4,9 @@ The user picks a provider and model and saves their key, which is stored encrypt
 shown only by its last four characters. Nothing leaves ExpenseFlow until the user
 previews the exact payload and presses Send. Without a key, or when the provider fails,
 the page shows a cached sample answer instead, never an error page.
+
+The shared demo account behind "Try the demo" never stores or uses a key: every visitor
+signs in to it, so a key saved there could be spent by anyone.
 """
 import json
 
@@ -12,17 +15,26 @@ from flask import Blueprint, current_app, flash, g, redirect, render_template, r
 from . import db, llm
 from .analysis_data import DEFAULT_QUESTION, MAX_QUESTION, PRESET_QUESTIONS, build_payload, sample_answer
 from .auth import login_required
+from .seed import DEMO_EMAIL
 
 bp = Blueprint("analysis", __name__, url_prefix="/analysis")
 
 SAMPLE_LABEL = "Sample answer (cached, not from a model)"
 NO_KEY = "No API key saved."
 UNREADABLE_KEY = "Your saved key can no longer be read because the server secret changed. Enter it again."
+DEMO_NO_KEY = (
+    "The shared demo account cannot store an API key, because every visitor uses it. "
+    "Register your own account to ask a model with your key."
+)
+
+
+def _is_demo():
+    return g.user["email"] == DEMO_EMAIL
 
 
 def _settings(user_id):
     """The saved settings for display, plus the usable plaintext key (never rendered)."""
-    row = db.get_llm_settings(user_id)
+    row = None if _is_demo() else db.get_llm_settings(user_id)
     if row is None:
         view = {"provider": "anthropic", "model": llm.DEFAULT_MODELS["anthropic"], "last4": None, "unreadable": False}
         return view, None
@@ -48,6 +60,8 @@ def _render(settings, question=DEFAULT_QUESTION, include_rows=False, **extra):
         include_rows=include_rows,
         system_prompt=llm.SYSTEM_PROMPT,
         unreadable_message=UNREADABLE_KEY,
+        demo=_is_demo(),
+        demo_message=DEMO_NO_KEY,
         **extra,
     )
 
@@ -63,6 +77,9 @@ def page():
 @login_required
 def save_key():
     user_id = g.user["id"]
+    if _is_demo():
+        flash(DEMO_NO_KEY, "danger")
+        return redirect(url_for("analysis.page"))
     provider = request.form.get("provider", "")
     model = request.form.get("model", "").strip()
     api_key = request.form.get("api_key", "").strip()
@@ -76,6 +93,12 @@ def save_key():
         error = "That does not look like an API key: it should be 8 to 400 characters with no spaces."
     elif not api_key and existing_key is None:
         error = UNREADABLE_KEY if existing["unreadable"] else "Enter your API key."
+    elif not api_key and provider != existing["provider"]:
+        # Keeping the old key would send one provider's secret to the other provider.
+        error = (
+            f"Enter your {llm.PROVIDERS[provider]} API key. The saved key is for "
+            f"{llm.PROVIDERS[existing['provider']]} and is never sent to another provider."
+        )
     if error:
         flash(error, "danger")
         return redirect(url_for("analysis.page"))

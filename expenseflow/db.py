@@ -381,16 +381,25 @@ def get_llm_settings(user_id):
 
 
 def save_llm_settings(user_id, provider, model, key_encrypted=None, key_last4=None, now=None):
-    """Insert or update; without a new key, only the provider and model change."""
+    """Insert or update in one statement; without a new key, only the provider and model change.
+
+    With a key this is an upsert (INSERT ... ON CONFLICT DO UPDATE, which SQLite and
+    PostgreSQL both support), so two overlapping first saves cannot both try to insert.
+    Without a key the row must already exist, and only it is updated.
+    """
     updated_at = now or datetime.now(timezone.utc).replace(tzinfo=None)
     values = {"provider": provider, "model": model, "updated_at": updated_at}
-    if key_encrypted is not None:
-        values.update(key_encrypted=key_encrypted, key_last4=key_last4)
     conn = get_conn()
-    if get_llm_settings(user_id) is None:
-        conn.execute(llm_settings.insert().values(user_id=user_id, **values))
-    else:
+    if key_encrypted is None:
         conn.execute(llm_settings.update().where(llm_settings.c.user_id == user_id).values(**values))
+        return
+    values.update(key_encrypted=key_encrypted, key_last4=key_last4)
+    if conn.dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    statement = insert(llm_settings).values(user_id=user_id, **values)
+    conn.execute(statement.on_conflict_do_update(index_elements=[llm_settings.c.user_id], set_=values))
 
 
 def delete_llm_settings(user_id):

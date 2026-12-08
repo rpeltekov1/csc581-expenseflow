@@ -4,6 +4,7 @@ build_payload returns exactly the JSON document that becomes the user message. B
 it holds only aggregates: monthly totals, category totals, top merchants and account names.
 Individual transactions are added only when the user ticks the opt-in box, and then every
 run of four or more digits (card, account and reference numbers) is replaced by '#'.
+Category, merchant and account names are masked the same way wherever they appear.
 No ids, email address or user id ever go in.
 """
 import re
@@ -86,7 +87,8 @@ def build_payload(user_id, question, include_rows, today=None):
             m["income"] += row["total"]
         else:
             m["spending"] += row["total"]
-            m["by_category"][row["category"]] += row["total"]
+            # Category is free text too, so a card number typed into it is masked like the rest.
+            m["by_category"][mask_digits(row["category"])] += row["total"]
 
     merchants = defaultdict(lambda: [0, 0])
     for row in db.expense_by_description(user_id, since, today):
@@ -130,7 +132,7 @@ def build_payload(user_id, question, include_rows, today=None):
                 "date": r["transaction_date"].isoformat(),
                 "type": r["transaction_type"],
                 "amount": dollars(r["amount_cents"]),
-                "category": r["category"],
+                "category": mask_digits(r["category"]),
                 "account": mask_digits(r["account"]) if r["account"] else UNASSIGNED,
                 "description": mask_digits(r["description"]),
             }

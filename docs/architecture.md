@@ -117,7 +117,7 @@ sequenceDiagram
 | Demo account reset on start | Manual seeding | The presentation always starts from known data. |
 | Each user brings their own model key, stored encrypted | One server key for everyone; keys kept only in the browser session | A shared key would bill every visitor's questions to the team; the session cookie is signed but readable, so a key there would be exposed. Fernet under a key derived from `SECRET_KEY` needs no extra secret; the cost is that rotating `SECRET_KEY` means users re-enter their keys. |
 | Aggregates by default, rows opt-in and masked, preview before send | Send every transaction | Data minimisation: most questions need only monthly and category totals, and the user sees exactly what leaves the app. |
-| 20 s timeout, no retries, cached sample answer on failure | SDK defaults (10 min, 2 retries) | gunicorn kills a sync worker after 30 s; a failed call must still give the demo a useful page. |
+| 20 s timeout, no retries, 20 s deadline on the whole call, cached sample answer on failure | SDK defaults (10 min, 2 retries) | gunicorn kills a sync worker after 30 s; a failed call must still give the demo a useful page. |
 
 ## Screenshots
 

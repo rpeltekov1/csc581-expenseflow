@@ -2,14 +2,16 @@
 
 One small function per provider, each returning the same normalised result dict:
     {ok, provider, model_requested, model_used, text, error, usage}
-Every provider or network failure becomes a result with a short message for the page;
-nothing here raises to the caller, and nothing logs or returns the key or the payload.
+Every provider or network failure, including a reply that cannot be read, becomes a result
+with a short message for the page; nothing here raises to the caller, and nothing logs or
+returns the key or the payload. ask() also enforces a hard deadline on the whole call.
 
 Keys are stored encrypted with Fernet (AES-128-CBC with HMAC-SHA256). The Fernet key is
 derived from the app's SECRET_KEY with HKDF-SHA256, so rotating SECRET_KEY makes every
 stored key unreadable: users then enter their key again.
 """
 import base64
+import concurrent.futures
 import json
 import logging
 import re
@@ -32,8 +34,11 @@ MODEL_RE = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
 # Printable ASCII without spaces: every provider key fits, and HTTP headers need ASCII.
 KEY_RE = re.compile(r"^[\x21-\x7e]{8,400}$")
 
-# Render runs gunicorn with its default 30 s worker timeout: one 20 s attempt, no retries.
+# Render runs gunicorn with its default 30 s worker timeout: one attempt, no retries. The SDK
+# timeout applies to each phase (connect, each read), so ask() also stops waiting after
+# DEADLINE_SECONDS in total, which leaves the worker time to render the fallback page.
 TIMEOUT_SECONDS = 20.0
+DEADLINE_SECONDS = TIMEOUT_SECONDS
 MAX_RETRIES = 0
 MAX_TOKENS = 2000
 
@@ -119,6 +124,13 @@ def call_anthropic(model, api_key, payload):
         )
     except Exception as exc:  # noqa: BLE001 - every failure becomes a shown result
         return _result("anthropic", model, error=_map_error(anthropic, "anthropic", exc))
+    try:
+        return _read_anthropic(model, response)
+    except Exception as exc:  # noqa: BLE001 - a malformed 200 from a proxy or degraded provider
+        return _unreadable("anthropic", model, exc)
+
+
+def _read_anthropic(model, response):
     usage = {
         "input_tokens": getattr(response.usage, "input_tokens", None),
         "output_tokens": getattr(response.usage, "output_tokens", None),
@@ -142,6 +154,13 @@ def call_openai(model, api_key, payload):
         )
     except Exception as exc:  # noqa: BLE001 - every failure becomes a shown result
         return _result("openai", model, error=_map_error(openai, "openai", exc))
+    try:
+        return _read_openai(model, response)
+    except Exception as exc:  # noqa: BLE001 - a malformed 200 from a proxy or degraded provider
+        return _unreadable("openai", model, exc)
+
+
+def _read_openai(model, response):
     usage = {}
     if response.usage is not None:
         usage = {"input_tokens": response.usage.prompt_tokens, "output_tokens": response.usage.completion_tokens}
@@ -152,6 +171,11 @@ def call_openai(model, api_key, payload):
     if not text:
         return _result("openai", model, model_used=response.model, error=ERRORS["empty"], usage=usage)
     return _result("openai", model, ok=True, model_used=response.model, text=text, usage=usage)
+
+
+def _unreadable(provider, model, exc):
+    log.warning("LLM reply from %s could not be read: %s", provider, type(exc).__name__)
+    return _result(provider, model, error=ERRORS["other"])
 
 
 def _map_error(sdk, provider, exc):
@@ -171,8 +195,23 @@ def _map_error(sdk, provider, exc):
 
 
 def ask(provider, model, api_key, payload):
-    """Send the payload to the chosen provider; always returns a result dict."""
+    """Send the payload to the chosen provider; always returns a result dict, within the deadline.
+
+    The call runs in a worker thread so the page can give up after DEADLINE_SECONDS in
+    total, however slowly the provider trickles its reply. A call still running then is
+    left to finish or hit the SDK's own timeout in the background; its result is dropped.
+    """
     call = {"anthropic": call_anthropic, "openai": call_openai}.get(provider)
     if call is None:
         return _result(provider, model, error=ERRORS["other"])
-    return call(model, api_key, payload)
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="llm")
+    try:
+        return executor.submit(call, model, api_key, payload).result(timeout=DEADLINE_SECONDS)
+    except concurrent.futures.TimeoutError:
+        log.warning("LLM call to %s passed the %d s deadline", provider, DEADLINE_SECONDS)
+        return _result(provider, model, error=ERRORS["timeout"])
+    except Exception as exc:  # noqa: BLE001 - never let a provider problem become a 500
+        log.warning("LLM call to %s failed: %s", provider, type(exc).__name__)
+        return _result(provider, model, error=ERRORS["other"])
+    finally:
+        executor.shutdown(wait=False)

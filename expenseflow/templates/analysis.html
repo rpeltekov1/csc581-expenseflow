@@ -79,6 +79,9 @@
 
         <section class="panel">
             <div class="panel-heading"><div><h2>Model and API key</h2><p>Your key is stored encrypted and is never shown again; only its last four characters are. Requests are billed to your provider account.</p></div></div>
+            {% if demo %}
+            <div class="alert alert-info py-2" role="alert">{{ demo_message }} Here you can still preview what would be sent and see the cached sample answer.</div>
+            {% else %}
             {% if settings.unreadable %}
             <div class="alert alert-warning py-2" role="alert">{{ unreadable_message }}</div>
             {% elif settings.last4 %}
@@ -90,11 +93,12 @@
                 </select></div>
                 <div class="col-md-4"><label class="form-label" for="model">Model</label><input id="model" name="model" class="form-control" list="models-{{ settings.provider }}" maxlength="80" value="{{ settings.model }}" required>
                     {% for value, names in suggestions.items() %}<datalist id="models-{{ value }}">{% for name in names %}<option value="{{ name }}">{% endfor %}</datalist>{% endfor %}</div>
-                <div class="col-md-3"><label class="form-label" for="api_key">API key{% if settings.last4 and not settings.unreadable %} (leave empty to keep){% endif %}</label><input id="api_key" name="api_key" type="password" class="form-control" autocomplete="off" maxlength="400" spellcheck="false"></div>
+                <div class="col-md-3"><label class="form-label" for="api_key">API key{% if settings.last4 and not settings.unreadable %} (leave empty to keep, same provider only){% endif %}</label><input id="api_key" name="api_key" type="password" class="form-control" autocomplete="off" maxlength="400" spellcheck="false"></div>
                 <div class="col-md-2 d-flex align-items-end"><button class="btn btn-primary w-100">Save</button></div>
             </form>
             {% if settings.last4 %}
             <form action="{{ url_for('analysis.delete_key') }}" method="post" class="mt-3"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="btn btn-sm btn-outline-danger">Delete key</button></form>
+            {% endif %}
             {% endif %}
         </section>
     </main>
@@ -103,7 +107,7 @@
         const question = document.getElementById("question");
         document.querySelectorAll(".preset").forEach((b) => b.addEventListener("click", () => { question.value = b.dataset.question; question.focus(); }));
         const provider = document.getElementById("provider"), model = document.getElementById("model");
-        provider.addEventListener("change", () => {
+        if (provider) provider.addEventListener("change", () => {  // absent on the shared demo account
             model.setAttribute("list", "models-" + provider.value);
             if (Object.values(defaults).includes(model.value)) model.value = defaults[provider.value];
         });
