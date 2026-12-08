@@ -18,50 +18,111 @@
             </div>
         </div>
     </header>
+
     <main class="container page-wrap py-4">
         <section class="page-heading">
             <div class="eyebrow">Reports</div>
             <h1>Where the money went</h1>
         </section>
+
         {% if not months %}
             <section class="panel"><p class="empty-state mb-0">No transactions yet. Add some on the dashboard to see reports.</p></section>
         {% else %}
-        <div class="row g-3 mb-4">
-            <div class="col-lg-7"><section class="panel h-100"><h2 class="h5">Income and expenses by month</h2><canvas id="monthly" height="220" aria-label="Income and expenses by month"></canvas></section></div>
-            <div class="col-lg-5"><section class="panel h-100"><h2 class="h5">Spending by category</h2><canvas id="categories" height="220" aria-label="Spending by category"></canvas></section></div>
-        </div>
-        <section class="panel">
-            <h2 class="h5">Monthly summary</h2>
-            <div class="table-responsive">
-                <table class="table align-middle">
-                    <thead><tr><th>Month</th><th class="text-end">Income</th><th class="text-end">Expenses</th><th class="text-end">Net</th></tr></thead>
-                    <tbody>
-                    {% for m in months %}
-                        <tr><td>{{ m.month }}</td><td class="text-end">{{ m.income|usd }}</td><td class="text-end">{{ m.expense|usd }}</td>
-                            <td class="text-end {{ 'text-success' if m.net >= 0 else 'text-danger' }}">{{ m.net|usd }}</td></tr>
-                    {% endfor %}
-                    </tbody>
-                </table>
+            <div class="row g-3 mb-4">
+                <div class="col-lg-7">
+                    <section class="panel h-100">
+                        <h2 class="h5">Income and expenses by month</h2>
+                        <canvas id="monthly" height="220" aria-label="Income and expenses by month" role="img"></canvas>
+                        <table class="visually-hidden">
+                            <caption>Monthly income and expense totals</caption>
+                            <thead><tr><th scope="col">Month</th><th scope="col">Income</th><th scope="col">Expenses</th><th scope="col">Net</th></tr></thead>
+                            <tbody>
+                            {% for m in months %}
+                                <tr><th scope="row">{{ m.month }}</th><td>{{ m.income|usd }}</td><td>{{ m.expense|usd }}</td><td>{{ m.net|usd }}</td></tr>
+                            {% endfor %}
+                            </tbody>
+                        </table>
+                    </section>
+                </div>
+
+                <div class="col-lg-5">
+                    <section class="panel h-100">
+                        <h2 class="h5">Spending by category</h2>
+                        <canvas id="categories" height="220" aria-label="Spending by category" role="img"></canvas>
+                        <table class="visually-hidden">
+                            <caption>Spending totals by category</caption>
+                            <thead><tr><th scope="col">Category</th><th scope="col">Amount spent</th></tr></thead>
+                            <tbody>
+                            {% for c in categories %}
+<tr>
+    <th scope="row">{{ c.category }}</th>
+    <td>{{ c.total|usd }}</td>
+</tr>
+{% endfor %}
+                            </tbody>
+                        </table>
+                    </section>
+                </div>
             </div>
-        </section>
+
+            <section class="panel">
+                <h2 class="h5">Monthly summary</h2>
+                <div class="table-responsive">
+                    <table class="table align-middle">
+                        <thead><tr><th>Month</th><th class="text-end">Income</th><th class="text-end">Expenses</th><th class="text-end">Net</th></tr></thead>
+                        <tbody>
+                        {% for m in months %}
+                            <tr><td>{{ m.month }}</td><td class="text-end">{{ m.income|usd }}</td><td class="text-end">{{ m.expense|usd }}</td>
+                                <td class="text-end {{ 'text-success' if m.net >= 0 else 'text-danger' }}">{{ m.net|usd }}</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
         {% endif %}
     </main>
+
     {% if months %}
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-    <script>
-        const data = {{ chart|tojson }};
-        const money = (v) => "$" + v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    <script id="report-data" type="application/json">
+    {{ chart|tojson }}
+</script>
+
+<script>
+    const data = JSON.parse(
+        document.getElementById("report-data").textContent
+    );
+
+    const money = (value) =>
+        "$" + value.toLocaleString(undefined, {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2
+        });
+
+
+        // Okabe-Ito palette: distinguishable for common forms of colour blindness.
+        const colors = {
+            blue: "#0072B2",
+            orange: "#E69F00",
+            green: "#009E73",
+            vermilion: "#D55E00",
+            purple: "#CC79A7",
+            skyBlue: "#56B4E9"
+        };
+
         new Chart(document.getElementById("monthly"), {
             type: "bar",
             data: {labels: data.months, datasets: [
-                {label: "Income", data: data.income, backgroundColor: "#00c875"},
-                {label: "Expenses", data: data.expense, backgroundColor: "#e2445c"},
+                {label: "Income", data: data.income, backgroundColor: colors.green, borderColor: colors.green},
+                {label: "Expenses", data: data.expense, backgroundColor: colors.vermilion, borderColor: colors.vermilion},
             ]},
             options: {scales: {y: {ticks: {callback: money}}}, plugins: {tooltip: {callbacks: {label: (c) => c.dataset.label + ": " + money(c.parsed.y)}}}},
         });
+
         new Chart(document.getElementById("categories"), {
             type: "bar",
-            data: {labels: data.categories, datasets: [{label: "Spent", data: data.category_totals, backgroundColor: "#6161ff"}]},
+            data: {labels: data.categories, datasets: [{label: "Spent", data: data.category_totals,
+                backgroundColor: [colors.blue, colors.orange, colors.purple, colors.skyBlue, colors.green, colors.vermilion]}]},
             options: {indexAxis: "y", plugins: {legend: {display: false}, tooltip: {callbacks: {label: (c) => money(c.parsed.x)}}}, scales: {x: {ticks: {callback: money}}}},
         });
     </script>
